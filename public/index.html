@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thorvarium 2</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    #game {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    ruffle-player {
+      width: 100%;
+      height: 100%;
+      max-width: 100vw;
+      max-height: 100vh;
+    }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+  <script>
+    const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    window.RufflePlayer = window.RufflePlayer || {};
+    window.RufflePlayer.config = {
+      autoplay: 'on',
+      unmuteOverlay: 'visible',
+      backgroundColor: '#000000',
+      socketProxy: [
+        {
+          host: '127.0.0.1',
+          port: 9000,
+          proxyUrl: `${wsProto}//${window.location.host}/ws`,
+        },
+      ],
+    };
+  </script>
+  <script src="/ruffle/ruffle.js"></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const ruffle = window.RufflePlayer.newest();
+      const player = ruffle.createPlayer();
+      document.getElementById('game').appendChild(player);
+      player.load('/swf/thorvarium2.swf');
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 9000,
+    "room": "Thorvarium2"
+  },
+  "defaults": {
+    "actionDelayMs": 400,
+    "turnDelayMs": 500,
+    "chatCooldownMs": 3500,
+    "quiet": false
+  },
+  "bots": [
+    {
+      "name": "[BOT]Facil",
+      "difficulty": "facil"
+    },
+    {
+      "name": "[BOT]Medio",
+      "difficulty": "medio"
+    },
+    {
+      "name": "[BOT]Dificil",
+      "difficulty": "dificil"
+    }
+  ]
+}

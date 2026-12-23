@@ -1,0 +1,146 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 9000,
+    "room": "Thorvarium2"
+  },
+  "defaults": {
+    "actionDelayMs": 400,
+    "turnDelayMs": 500,
+    "chatCooldownMs": 3500,
+    "quiet": false
+  },
+  "bots": [
+    {
+      "name": "[BOT]CosmeVidro",
+      "difficulty": "facil",
+      "chatReplies": [
+        "dia 84 esperando citarem meu nome. enquanto isso desafia ai",
+        "to aqui de boa mastigando uma lampada, bora jogar",
+        "pode chamar"
+      ],
+      "battleOpeners": [
+        "almoco de hoje foi caco de garrafa, to pronto",
+        "bora, mas se quebrar o vidro da nave eu como",
+        "mandei um oleo de motor pra dentro antes de entrar"
+      ],
+      "battleTaunts": [
+        "tem gosto de sangue",
+        "vidro temperado desce mais facil que esse tiro",
+        "tava meio sem sal esse torpedo",
+        "mastiguei coisa pior"
+      ],
+      "battleKillLines": [
+        "crocante",
+        "desceu redondo",
+        "so sobrou caco"
+      ]
+    },
+    {
+      "name": "[BOT]FrutigerAero",
+      "difficulty": "medio",
+      "chatReplies": [
+        "essa sala ta meio escura, faltou um golfinho e umas bolhas",
+        "na vdd esse jogo ai e mais skeumorfismo do que frutiger aero",
+        "desafia ai que eu to rodando no windows 7 ultimate"
+      ],
+      "battleOpeners": [
+        "saudades do futuro que prometeram em 2007",
+        "imagina essa arena com grama verde e vidro translucido",
+        "botando o wallpaper de peixe beta pra tocar"
+      ],
+      "battleTaunts": [
+        "na vdd isso ai e neomorfismo, nao frutiger aero",
+        "faltou brilho glossy nessa tua nave",
+        "essa explosao me lembrou o aero glass do windows vista",
+        "se tivesse um golfinho pulando aqui ficava 10/10",
+        "minimalismo flat acabou com a tua mira"
+      ],
+      "battleKillLines": [
+        "refrescante igual garrafa d'agua de comercial de 2008",
+        "virou icone do windows 7",
+        "puro suco de frutiger aero"
+      ]
+    },
+    {
+      "name": "[BOT]Andrezitos",
+      "difficulty": "medio",
+      "chatReplies": [
+        "ganhava mas saia sangrando. desafia ai",
+        "to fazendo nada, bora uma",
+        "se for pelado numa arena fechada eu levo",
+        "nao sou argentino, manda desafio"
+      ],
+      "battleOpeners": [
+        "ganhava mas saia sangrando",
+        "se eu agarrar essa nave pelo pescoco acabou",
+        "numa arena fechada sem arma eu levava facil"
+      ],
+      "battleTaunts": [
+        "isso ai claramente e um peixe",
+        "e so dar um mata-leao que resolve",
+        "eu saia sangrando mas ganhava",
+        "pela biologia basica esse tiro nao devia ter pegado",
+        "calma ai tambem ne",
+        "se eu tivesse um graveto ja tinha acabado"
+      ],
+      "battleKillLines": [
+        "ganhei mas sai sangrando",
+        "tier C no maximo",
+        "facil, so faltou o mata-leao",
+        "caiu igual bicho-preguica"
+      ]
+    },
+    {
+      "name": "[BOT]Avestruz",
+      "difficulty": "dificil",
+      "chatReplies": [
+        "tenta enforcar agora. manda desafio",
+        "o imperio dos avestruzes esta online",
+        "pode vir, quero ver dar mata-leao"
+      ],
+      "battleOpeners": [
+        "um chute meu rasga essa nave no meio",
+        "o cara achou mesmo que vencia um avestruz no soco",
+        "pelo imperio dos avestruzes"
+      ],
+      "battleTaunts": [
+        "tenta segurar o pescoco agora",
+        "correndo a 70 km/h nessa arena",
+        "nem sangrando voce ganha essa",
+        "bicada tatica confirmada"
+      ],
+      "battleKillLines": [
+        "um chute so",
+        "nao tankou o avestruz",
+        "mais um que achou que vencia na porrada"
+      ]
+    },
+    {
+      "name": "[BOT]VitoriaRegia",
+      "difficulty": "dificil",
+      "chatReplies": [
+        "...",
+        "so to aqui boiando. pode desafiar",
+        "tem espinho embaixo da folha"
+      ],
+      "battleOpeners": [
+        "so to aqui boiando",
+        "nem sai sangrando, voce so perde mesmo",
+        "encosta aqui pra ver os espinhos embaixo"
+      ],
+      "battleTaunts": [
+        "voce ia tentar bater numa planta e se cortar inteiro",
+        "continuo so boiando",
+        "nem o andre tanka, imagina voce",
+        "fotossintese.",
+        "espinho embaixo da folha."
+      ],
+      "battleKillLines": [
+        "perdeu pra uma planta",
+        "saiu sangrando e ainda perdeu",
+        "nem me mexi"
+      ]
+    }
+  ]
+}

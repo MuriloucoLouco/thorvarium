@@ -1,0 +1,59 @@
+services:
+  game-server:
+    build: .
+    command: ["node", "src/game-server/index.js"]
+    restart: unless-stopped
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "9000"
+      DEBUG_MODE: "${DEBUG_MODE:-0}"
+      MAX_USERS: "${MAX_USERS:-99999}"
+      MAX_CONNECTIONS_PER_IP: "${GAME_MAX_CONNECTIONS_PER_IP:-200}"
+      BANNED_IPS: "${BANNED_IPS:-}"
+      RESERVED_USERNAMES: "${RESERVED_USERNAMES:-admin,moderador,moderator,sistema,system}"
+    # Descomente abaixo se quiser expor a porta TCP direta (para Ruffle Desktop / Flash SA)
+    # ports:
+    #   - "9000:9000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "const n=require('net');const s=n.connect(9000,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  web:
+    build: .
+    command: ["node", "src/web/index.js"]
+    restart: unless-stopped
+    depends_on:
+      game-server:
+        condition: service_healthy
+    environment:
+      WEB_HOST: "0.0.0.0"
+      WEB_PORT: "8080"
+      GAME_HOST: "game-server"
+      GAME_PORT: "9000"
+      WS_MAX_CONNECTIONS_PER_IP: "${WS_MAX_CONNECTIONS_PER_IP:-10}"
+      TRUST_PROXY: "${TRUST_PROXY:-0}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-}"
+      BANNED_IPS: "${BANNED_IPS:-}"
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  bots:
+    build: .
+    command: ["node", "src/bots/index.js"]
+    restart: unless-stopped
+    depends_on:
+      game-server:
+        condition: service_healthy
+    environment:
+      HOST: "game-server"
+      PORT: "9000"
+      BOTS_CONFIG: "${BOTS_CONFIG:-config/bots.andrezitos.json}"
+    volumes:
+      - ./config:/app/config:ro

@@ -1,0 +1,191 @@
+'use strict';
+
+const net = require('net');
+const { load_config } = require('./config.js');
+const { create_logger } = require('../shared/logger.js');
+const { create_store } = require('./state/store.js');
+const { create_moderation } = require('./services/moderation.js');
+const { create_socket_framer, safe_write } = require('../shared/protocol/framing.js');
+const { load_policy_xml, parse_xml_message, build_exception, build_heartbeat } = require('../shared/protocol/xml.js');
+const { create_router } = require('./handlers/router.js');
+
+function handle_raw_message(ctx, socket, state, raw_message) {
+  state.last_seen = Date.now();
+  ctx.logger.debug('RECEBIDO >>>', raw_message);
+
+  const parsed = parse_xml_message(raw_message);
+  if (!parsed.ok) {
+    ctx.logger.warn(`XML inválido de ${state.ip}: ${parsed.error.message}`);
+    safe_write(socket, build_exception(0), ctx.config.max_write_queue_bytes);
+    return;
+  }
+
+  const res = ctx.router.route(parsed.root, socket);
+  if (!res) return;
+
+  ctx.logger.debug('RESPOSTA XML >>>', res);
+  safe_write(socket, res, ctx.config.max_write_queue_bytes);
+}
+
+function handle_connection(ctx, socket) {
+  const ip = socket.remoteAddress || 'unknown';
+
+  if (ctx.moderation.is_banned(ip)) {
+    ctx.logger.warn(`Conexão recusada de IP banido (${ip}).`);
+    socket.destroy();
+    return;
+  }
+
+  if (!ctx.moderation.register_connection(ip)) {
+    ctx.logger.warn(`Limite de conexões por IP atingido (${ip}), recusando conexão.`);
+    socket.destroy();
+    return;
+  }
+
+  const state = { ip, last_seen: Date.now() };
+  ctx.sockets.set(socket, state);
+  ctx.logger.info(`Conexão aberta: ${ip}`);
+
+  let cleaned_up = false;
+  function cleanup() {
+    if (cleaned_up) return;
+    cleaned_up = true;
+    ctx.sockets.delete(socket);
+    const user = ctx.store.get_user_by_socket(socket);
+    if (user) {
+      ctx.logger.info(`Usuário desconectado: ${ctx.logger.format_user(user)}`);
+      ctx.router.disconnect_user(user);
+    }
+    ctx.moderation.release_connection(ip, socket);
+  }
+
+  const framer = create_socket_framer({
+    max_packet_bytes: ctx.config.max_packet_bytes,
+    on_overflow(size) {
+      ctx.logger.warn(`Pacote excedeu limite (${size} bytes) de ${ip}; encerrando conexão.`);
+      socket.destroy();
+    },
+    on_message: (raw_message) => handle_raw_message(ctx, socket, state, raw_message),
+  });
+
+  socket.on('data', (chunk) => framer.push(chunk));
+  socket.on('close', () => {
+    framer.reset();
+    cleanup();
+  });
+  socket.on('error', (err) => {
+    if (err.code === 'EPIPE' || err.code === 'ECONNRESET') {
+      ctx.logger.debug(`Erro de socket (${err.code}) de ${ip}`);
+    } else {
+      ctx.logger.warn(`Erro de socket de ${ip}: ${err.message}`);
+    }
+    cleanup();
+  });
+}
+
+function tick_heartbeat(ctx, now = Date.now()) {
+  ctx.store.prune_expired_challenges(now);
+
+  for (const [socket, state] of ctx.sockets.entries()) {
+    if (socket.destroyed) {
+      ctx.sockets.delete(socket);
+      continue;
+    }
+
+    if (now - state.last_seen > ctx.config.heartbeat_timeout_ms) {
+      ctx.logger.warn(`Timeout de inatividade para ${state.ip}; desconectando.`);
+      socket.destroy();
+      continue;
+    }
+
+    if (ctx.store.get_user_by_socket(socket)) {
+      safe_write(socket, ctx.heartbeat_xml, ctx.config.max_write_queue_bytes);
+    }
+  }
+}
+
+function create_server(overrides = {}) {
+  const config = Object.freeze({ ...load_config(), ...overrides });
+  const logger = create_logger({
+    debug_mode: config.debug_mode,
+    silent: Boolean(overrides.silent),
+  });
+
+  const store = create_store({
+    max_users: config.max_users,
+    challenge_ttl_ms: config.challenge_ttl_ms,
+  });
+
+  const moderation = create_moderation({
+    max_connections_per_ip: config.max_connections_per_ip,
+    trusted_proxy_ips: config.trusted_proxy_ips,
+    trusted_proxy_max_connections: config.trusted_proxy_max_connections,
+    banned_ips: config.banned_ips,
+    reserved_usernames: config.reserved_usernames,
+    chat_rate_limit_max: config.chat_rate_limit_max,
+    chat_rate_limit_window_ms: config.chat_rate_limit_window_ms,
+    login_rate_limit_max: config.login_rate_limit_max,
+    login_rate_limit_window_ms: config.login_rate_limit_window_ms,
+  });
+
+  const policy_xml = load_policy_xml(overrides.policy_path);
+  const router = create_router({ store, moderation, config, logger, policy_xml });
+
+  const ctx = {
+    config,
+    logger,
+    store,
+    moderation,
+    router,
+    sockets: new Map(), // socket -> { ip, last_seen }
+    heartbeat_xml: build_heartbeat(),
+  };
+
+  const server = net.createServer((socket) => handle_connection(ctx, socket));
+  let heartbeat_timer = null;
+
+  function start() {
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(config.port, config.host, () => {
+        server.removeListener('error', reject);
+        heartbeat_timer = setInterval(() => tick_heartbeat(ctx), config.heartbeat_interval_ms);
+        heartbeat_timer.unref(); // não impede o processo de encerrar sozinho
+        const addr = server.address();
+        if (config.debug_mode) logger.debug('DEBUG MODE ativo');
+        logger.info(`Servidor Thorvarium rodando em ${addr.address}:${addr.port}`);
+        resolve(addr);
+      });
+    });
+  }
+
+  function stop() {
+    return new Promise((resolve) => {
+      if (heartbeat_timer) {
+        clearInterval(heartbeat_timer);
+        heartbeat_timer = null;
+      }
+      for (const socket of ctx.sockets.keys()) {
+        socket.destroy();
+      }
+      ctx.sockets.clear();
+      if (!server.listening) {
+        resolve();
+        return;
+      }
+      server.close(() => resolve());
+    });
+  }
+
+  return {
+    server,
+    store,
+    moderation,
+    config,
+    start,
+    stop,
+    run_heartbeat_tick: (now) => tick_heartbeat(ctx, now),
+  };
+}
+
+module.exports = { create_server };

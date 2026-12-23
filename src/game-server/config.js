@@ -1,0 +1,57 @@
+'use strict';
+
+function parse_positive_int(value, fallback) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const parsed = Number.parseInt(String(value), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function parse_bool(value, fallback = false) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const normalized = String(value).trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  return fallback;
+}
+
+function load_config(env = process.env) {
+  return Object.freeze({
+    host: env.HOST || '0.0.0.0',
+    port: env.PORT !== undefined ? Number.parseInt(String(env.PORT), 10) : 9000,
+    debug_mode: parse_bool(env.DEBUG_MODE, false),
+
+    // Limites de usuários, conexões e moderação
+    max_users: parse_positive_int(env.MAX_USERS, 99999),
+    max_connections_per_ip: parse_positive_int(env.MAX_CONNECTIONS_PER_IP, 10),
+    trusted_proxy_ips: env.TRUSTED_PROXY_IPS
+      ? String(env.TRUSTED_PROXY_IPS).split(',').map((s) => s.trim()).filter(Boolean)
+      : ['127.0.0.1', '::1', '::ffff:127.0.0.1'],
+    trusted_proxy_max_connections: parse_positive_int(env.TRUSTED_PROXY_MAX_CONNECTIONS, 200),
+    banned_ips: env.BANNED_IPS
+      ? String(env.BANNED_IPS).split(',').map((s) => s.trim()).filter(Boolean)
+      : [],
+    reserved_usernames: env.RESERVED_USERNAMES !== undefined
+      ? String(env.RESERVED_USERNAMES).split(',').map((s) => s.trim()).filter(Boolean)
+      : ['admin', 'moderador', 'moderator', 'sistema', 'system'],
+
+    // Limites de rede / memória por socket
+    max_packet_bytes: parse_positive_int(env.MAX_PACKET_BYTES, 64 * 1024),
+    max_write_queue_bytes: parse_positive_int(env.MAX_WRITE_QUEUE_BYTES, 256 * 1024),
+
+    // Limites de conteúdo / anti-spam
+    max_username_length: parse_positive_int(env.MAX_USERNAME_LENGTH, 32),
+    max_chat_length: parse_positive_int(env.MAX_CHAT_LENGTH, 300),
+    max_battle_payload_length: parse_positive_int(env.MAX_BATTLE_PAYLOAD_LENGTH, 16 * 1024),
+    chat_rate_limit_max: parse_positive_int(env.CHAT_RATE_LIMIT_MAX, 5),
+    chat_rate_limit_window_ms: parse_positive_int(env.CHAT_RATE_LIMIT_WINDOW_MS, 4000),
+    login_rate_limit_max: parse_positive_int(env.LOGIN_RATE_LIMIT_MAX, 10),
+    login_rate_limit_window_ms: parse_positive_int(env.LOGIN_RATE_LIMIT_WINDOW_MS, 10000),
+
+    // Heartbeat e expiração
+    heartbeat_interval_ms: parse_positive_int(env.HEARTBEAT_INTERVAL_MS, 30000),
+    heartbeat_timeout_ms: parse_positive_int(env.HEARTBEAT_TIMEOUT_MS, 90000),
+    challenge_ttl_ms: parse_positive_int(env.CHALLENGE_TTL_MS, 60000),
+  });
+}
+
+module.exports = { load_config };

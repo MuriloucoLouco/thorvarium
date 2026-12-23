@@ -1,17 +1,35 @@
 {
   "name": "thorvarium",
-  "version": "1.0.0",
-  "main": "src/main.js",
-  "scripts": {
-    "dev": "DEBUG_MODE=1 nodemon src/main.js",
-    "start": "node src/main.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "version": "2.0.0",
+  "description": "Recriação do servidor do antigo jogo de flash multiplayer Thorvarium",
+  "main": "src/game-server/index.js",
+  "engines": {
+    "node": ">=20.0.0"
   },
-  "keywords": [],
+  "scripts": {
+    "dev": "DEBUG_MODE=1 node --watch src/game-server/index.js",
+    "dev:server": "DEBUG_MODE=1 node --watch src/game-server/index.js",
+    "dev:web": "node --watch src/web/index.js",
+    "start": "node src/game-server/index.js",
+    "server": "node src/game-server/index.js",
+    "web": "node src/web/index.js",
+    "bots": "node src/bots/index.js",
+    "bot": "node src/bots/index.js",
+    "patch": "node src/shared/patcher.js",
+    "test": "node --test tests/**/*.test.js"
+  },
+  "keywords": [
+    "thorvarium",
+    "flash",
+    "ffdk",
+    "ruffle",
+    "multiplayer"
+  ],
   "author": "",
   "license": "ISC",
-  "description": "",
   "dependencies": {
-    "xml2js": "^0.6.2"
+    "@ruffle-rs/ruffle": "^0.8.0",
+    "xml2js": "^0.6.2",
+    "xmlbuilder": "^11.0.1"
   }
 }

@@ -1,80 +1,140 @@
 # Thorvarium
 
-Recriação do servidor de um antigo joguinho de flash, thorvarium.
+Recriação do servidor do antigo jogo Flash multiplayer **Thorvarium**, agora organizado em três módulos independentes:
 
-**Eu estou temporariamente hosteando um servidor público. Baixe o [Thorvarium 2 global](swf/2/thorvarium2_patched_global.swf) e rode em algum flash player que não seja o Ruffle.**
+- **`src/game-server/`** — Servidor TCP do jogo (protocolo FFDK).
+- **`src/web/`** — Servidor HTTP simples que serve o **Thorvarium 2** no navegador com **Ruffle** self-hosted (`@ruffle-rs/ruffle`) e uma ponte WebSocket → TCP (`/ws`).
+- **`src/bots/`** — Runner de bots e IA orientados por arquivo de configuração (`config/bots.json`).
+- **`src/shared/`** — Protocolo compartilhado, logger e patcher de arquivos `.swf`.
 
-# Instalação:
+---
 
-Você precisa do nodejs instalado no seu computador. Abra o terminal na pasta do código e execute:
+## Instalação
 
-````shell
-npm install
-````
-
-Para executar:
+Requer **Node.js >= 20**:
 
 ```shell
-npm start
+npm install
 ```
 
-# Abrindo o jogo
+---
 
-Depois de iniciar o servidor, você precisa iniciar o jogo flash corretamente. Baixe o Flash Player para [linux](https://github.com/Grubsic/Adobe-Flash-Player-Debug-Downloads-Archive/raw/main/Linux/flash_player_sa_linux.x86_64.tar.gz) ou [windows](https://github.com/Grubsic/Adobe-Flash-Player-Debug-Downloads-Archive/raw/main/Windows/flashplayer_32_sa.exe)
+## Como rodar
 
-Na pasta swf está incluído tanto o player quanto os arquivos de jogo de cada versão. Eu consegui achar as versões 1.2, 1.3.1 e 2.0b. Cada versão pussui um patch para rodar no servidor local do seu computador (ao invés do servidor da globo que não existe mais, tf.globo.com) e com direito de acesso a internet.
+Cada serviço pode ser iniciado de forma independente (por exemplo, em terminais separados):
 
-Rode ou o `thorvarium1.3_patched.swf` `thorvarium1.2_patched.swf` ou `thorvarium2_patched.swf` no seu player de flash depois de iniciar o servidor.
+```shell
+# 1. Servidor do jogo (TCP na porta 9000)
+npm run server
 
-**O JOGO NÃO FUNCIONARÁ NO RUFFLE.RS, POR CONTA DE UM ERRO. O BUG SERÁ CORRIGIDO NO FUTURO.**
+# 2. Servidor web com Ruffle (HTTP + proxy WS na porta 8080)
+npm run web
 
-Eu estou tentando modificar o código do Thorvarium 2 para ele funcionar no ruffle, mas não consegui ainda.
+# 3. Bots configurados em config/bots.json
+npm run bots
+```
 
-# Configurando
+Depois de subir o servidor do jogo e o servidor web, abra **http://127.0.0.1:8080** no navegador para jogar **Thorvarium 2**.
 
-Você pode configurar as mensagens do chatroom editando o arquivo `src/responses.js`. Por padrão, eu manti o mesmo padrão do jogo original.
+> **Também funciona fora do navegador:** se preferir jogar pelo Ruffle Desktop ou Flash Player Standalone, basta abrir `swf/patched/thorvarium2.swf` (ou `1.3` / `1.2`):
+> ```shell
+> ruffle --tcp-connections allow swf/patched/thorvarium2.swf
+> ```
 
-# To-Do List
+As variáveis de ambiente suportadas (incluindo moderação com `BANNED_IPS` e `RESERVED_USERNAMES`) estão documentadas em [.env.example](.env.example).
 
-### Mensagens do servidor
+### Rodando com Docker
 
-- [x] `Exception`
-- [x] `System.Heartbeat`
-- [X] `Room.Action`
-- [X] `Room.ParticipantEntered`
-- [X] `Room.ParticipantExited`
-- [x] `Accepted`
-  - [x] `.sendLogin`
-  - [x] `.sendLogout`
-  - [x] `.sendEnter`
-  - [x] `.sendExit`
-- [x] `Rejected`
-  - [x] `.sendLogin`
-  - [x] `.sendLogout`
-  - [x] `.sendEnter`
+Para subir os 3 serviços (`game-server`, `web` e `bots`) juntos:
 
-### Mensagens do cliente
+```shell
+docker compose up --build -d
+```
 
-- [x] `policy-file-request`
-- [x] `System.Login`
-- [x] `System.Logout`
-- [x] `System.Heartbeat`
-- [x] `Room.Enter`
-- [x] `Room.Exit`
-- [x] `Room.Action`
+Por padrão o serviço `web` fica acessível em **http://127.0.0.1:8080** e os bots sobem com `config/bots.andrezitos.json` (editável via `BOTS_CONFIG` ou `.env`).
 
-Todas as funções originais do servidor foram implementadas. Planejo no futuro implementar funções extras especificas do servidor, para ficar mais divertido.
+---
 
-- Moderação
+## Configurando os Bots (`config/bots.json`)
 
-Quero ver se consigo implementar comandos de moderação. Bloquear spam automaticamente, esse tipo de coisa.
+Os bots são controlados por um arquivo JSON (por padrão **`config/bots.json`**) e ficam na sala aguardando desafios dos jogadores.
 
-- Segurança
+Você pode usar o arquivo padrão ou passar outro arquivo via `--config`:
 
-Eu tentei deixar o servidor seguro contra ataques de hackerzinhos, mas o mantra é que não existe nenhum sistema seguro. Portanto, se encontrar qualquer falha, por mais pequena que seja, abra uma issue.
+```shell
+npm run bots
+npm run bots -- --config config/bots.andrezitos.json
+npm run bots -- --host 127.0.0.1 --port 9000
+```
 
-Um erro gravíssimo que eu notei é que mensagens do chatroom não tinham validação: era plenamente possível enviar XSS, trapacear no jogo, se passar por outros jogadores, entre outros. Tive que fazer uma gambiarra para resolver isso, e de quebra habilitei costumização de mensagens do servidor.
+> **Preset temático (`config/bots.andrezitos.json`):** traz 5 bots inspirados no `r/andreyoung` — `[BOT]CosmeVidro` (`facil`), `[BOT]FrutigerAero` e `[BOT]Andrezitos` (`medio`), `[BOT]Avestruz` e `[BOT]VitoriaRegia` (`dificil`) — cada um com falas próprias no chat e nos recados ingame.
 
-Se tiver algum vetereno do jogo que lembra como era na época, me avise.
+### Exemplo de `config/bots.json`
 
-No meio do código aparece esse copyright de uma biblioteca usada: `"Fortress Flash Development Kit - Copyright (c) 2000-2002 XadrA LLC. All rights reserved."`. Eu encontrei o linkedin do antigo CTO deles (Ken Scott), mas a página com o Dev kit deles não foi arquivada (eles bloquearam web crawlers em 2001). Quero ver se consigo encontrar o servidor original.
+```json
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 9000,
+    "room": "Thorvarium2"
+  },
+  "defaults": {
+    "actionDelayMs": 400,
+    "turnDelayMs": 500,
+    "chatCooldownMs": 3500,
+    "quiet": false
+  },
+  "bots": [
+    {
+      "name": "[BOT]Facil",
+      "difficulty": "facil"
+    },
+    {
+      "name": "[BOT]Medio",
+      "difficulty": "medio"
+    },
+    {
+      "name": "[BOT]Dificil",
+      "difficulty": "dificil",
+      "battleOpeners": [
+        "Sistemas de combate prontos. Boa sorte!"
+      ]
+    }
+  ]
+}
+```
+
+### Campos disponíveis
+
+- **`server`**: endereço (`host`, `port`) e sala (`room`, padrão `"Thorvarium2"`) do servidor do jogo.
+- **`defaults`**: valores padrão herdados por todos os bots (`actionDelayMs`, `turnDelayMs`, `chatCooldownMs`, `quiet`).
+- **`bots`**: lista de bots a conectar. Cada bot aceita:
+  - **`name`** *(obrigatório)*: apelido do bot na sala (único).
+  - **`difficulty`**: `"facil"`, `"medio"` ou `"dificil"` (padrão: `"medio"`).
+  - **`quiet`** *(opcional)*: `true` desativa mensagens de chat e recados ingame.
+  - **`enabled`** *(opcional)*: `false` desativa o bot sem removê-lo do JSON.
+  - **`chatReplies`**, **`battleOpeners`**, **`battleTaunts`**, **`battleKillLines`** *(opcionais)*: listas de falas personalizadas para o bot.
+
+---
+
+## Patcheando arquivos `.swf`
+
+Os arquivos originais (apontando para `tf.globo.com`) ficam preservados em `swf/original/`. O patcher altera `HOST`, `PORT`, ativa `UseNetwork` e aplica as correções de compatibilidade do Ruffle:
+
+```shell
+npm run patch -- <entrada.swf> <host> [porta] [saida.swf]
+```
+
+Exemplo:
+
+```shell
+npm run patch -- swf/original/thorvarium2.swf 127.0.0.1 9000 swf/patched/thorvarium2.swf
+```
+
+---
+
+## Testes
+
+```shell
+npm test
+```
