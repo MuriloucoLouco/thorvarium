@@ -11,6 +11,7 @@
     "dev:server": "DEBUG_MODE=1 node --watch src/game-server/index.js",
     "dev:web": "node --watch src/web/index.js",
     "start": "node src/game-server/index.js",
+    "all": "node src/all.js",
     "server": "node src/game-server/index.js",
     "web": "node src/web/index.js",
     "bots": "node src/bots/index.js",
@@ -31,5 +32,10 @@
     "@ruffle-rs/ruffle": "^0.8.0",
     "xml2js": "^0.6.2",
     "xmlbuilder": "^11.0.1"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.0.0",
+    "mongodb": "^6.10.0",
+    "pg": "^8.13.0"
   }
 }

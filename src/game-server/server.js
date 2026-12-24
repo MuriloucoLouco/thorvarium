@@ -7,7 +7,9 @@ const { create_store } = require('./state/store.js');
 const { create_moderation } = require('./services/moderation.js');
 const { create_battle_recorder } = require('./services/recorder.js');
 const { create_accounts_service } = require('./services/accounts.js');
+const { create_chat_history_service } = require('./services/chat_history.js');
 const { create_stats_service } = require('./services/stats.js');
+const { create_storage } = require('../shared/storage/index.js');
 const { create_socket_framer, safe_write } = require('../shared/protocol/framing.js');
 const { load_policy_xml, parse_xml_message, build_exception, build_heartbeat } = require('../shared/protocol/xml.js');
 const { create_router } = require('./handlers/router.js');
@@ -109,23 +111,49 @@ function tick_heartbeat(ctx, now = Date.now()) {
 
 function create_server(overrides = {}) {
   const config = Object.freeze({ ...load_config(), ...overrides });
+  const owns_storage = !overrides.storage;
+  const storage_overrides = {
+    ...(config.storage_config || {}),
+    ...(overrides.storage_config || {}),
+    ...(overrides.accounts_file !== undefined ? { accounts_file: overrides.accounts_file } : {}),
+    ...(overrides.replays_dir !== undefined ? { replays_dir: overrides.replays_dir } : {}),
+    ...(overrides.log_file !== undefined ? { log_file: overrides.log_file } : {}),
+    ...(overrides.log_format !== undefined ? { log_format: overrides.log_format } : {}),
+  };
+  if (overrides.log_file && (!overrides.storage_config || !overrides.storage_config.logs_storage)) {
+    storage_overrides.logs_storage = 'file';
+  }
+  if (overrides.record_battles && storage_overrides.replays_storage === 'none') {
+    storage_overrides.replays_storage = storage_overrides.backend || 'file';
+  }
+  const storage = overrides.storage || create_storage(storage_overrides);
+  const use_storage_log_sink = storage.config && storage.config.logs_storage !== 'none';
+  const replays_enabled = Boolean(config.record_battles) || (storage.config && storage.config.replays_storage !== 'none');
+
   const logger = create_logger({
     debug_mode: config.debug_mode,
     silent: Boolean(overrides.silent),
-    log_file: config.log_file,
+    log_file: use_storage_log_sink ? '' : config.log_file,
     log_format: config.log_format,
     service: 'game-server',
+    sink: use_storage_log_sink ? storage.logs : null,
   });
 
   const recorder = create_battle_recorder({
-    enabled: config.record_battles,
+    enabled: replays_enabled,
     dir: config.replays_dir,
+    storage: storage.replays,
     logger,
   });
 
   const accounts = create_accounts_service({
     accounts_file: config.accounts_file,
+    storage: storage.accounts,
     logger,
+  });
+
+  const chat_history = create_chat_history_service({
+    storage: storage.chat,
   });
 
   const stats = create_stats_service({ accounts });
@@ -148,7 +176,7 @@ function create_server(overrides = {}) {
   });
 
   const policy_xml = load_policy_xml(overrides.policy_path);
-  const router = create_router({ store, moderation, recorder, accounts, stats, config, logger, policy_xml });
+  const router = create_router({ store, moderation, recorder, accounts, chat_history, stats, config, logger, policy_xml });
 
   const ctx = {
     config,
@@ -164,18 +192,22 @@ function create_server(overrides = {}) {
   let heartbeat_timer = null;
 
   function start() {
-    return new Promise((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(config.port, config.host, () => {
-        server.removeListener('error', reject);
-        heartbeat_timer = setInterval(() => tick_heartbeat(ctx), config.heartbeat_interval_ms);
-        heartbeat_timer.unref(); // não impede o processo de encerrar sozinho
-        const addr = server.address();
-        if (config.debug_mode) logger.debug('DEBUG MODE ativo');
-        logger.info(`Servidor Thorvarium rodando em ${addr.address}:${addr.port}`);
-        resolve(addr);
+    return (async () => {
+      await storage.init();
+      await accounts.init();
+      return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(config.port, config.host, () => {
+          server.removeListener('error', reject);
+          heartbeat_timer = setInterval(() => tick_heartbeat(ctx), config.heartbeat_interval_ms);
+          heartbeat_timer.unref(); // não impede o processo de encerrar sozinho
+          const addr = server.address();
+          if (config.debug_mode) logger.debug('DEBUG MODE ativo');
+          logger.info(`Servidor Thorvarium rodando em ${addr.address}:${addr.port}`);
+          resolve(addr);
+        });
       });
-    });
+    })();
   }
 
   function stop() {
@@ -188,15 +220,20 @@ function create_server(overrides = {}) {
         socket.destroy();
       }
       ctx.sockets.clear();
-      if (!server.listening) {
+      const finish = () => {
         logger.close();
-        resolve();
+        Promise.resolve()
+          .then(() => accounts.flush())
+          .then(() => chat_history.flush())
+          .then(() => (owns_storage ? storage.close() : storage.flush()))
+          .catch(() => {})
+          .finally(resolve);
+      };
+      if (!server.listening) {
+        finish();
         return;
       }
-      server.close(() => {
-        logger.close();
-        resolve();
-      });
+      server.close(finish);
     });
   }
 
@@ -205,6 +242,8 @@ function create_server(overrides = {}) {
     store,
     moderation,
     accounts,
+    chat_history,
+    storage,
     stats,
     config,
     start,

@@ -112,7 +112,9 @@ class BotAgent extends EventEmitter {
   }
 
   _log(msg) {
-    if (this.logger) this.logger(`[${this.username}/${this.difficulty}] ${msg}`);
+    if (this.logger) {
+      this.logger(`[${this.username}/${this.difficulty}] ${msg}`);
+    }
   }
 
   _schedule(fn, delay_ms = this.action_delay_ms) {
@@ -124,13 +126,17 @@ class BotAgent extends EventEmitter {
       this.timers.delete(t);
       fn();
     }, delay_ms);
-    if (t.unref) t.unref();
+    if (t.unref) {
+      t.unref();
+    }
     this.timers.add(t);
     return t;
   }
 
   _clear_timers() {
-    for (const t of this.timers) clearTimeout(t);
+    for (const t of this.timers) {
+      clearTimeout(t);
+    }
     this.timers.clear();
   }
 
@@ -209,7 +215,9 @@ class BotAgent extends EventEmitter {
   }
 
   _is_reactive() {
-    if (this.wait_for_opponent_moves !== null) return Boolean(this.wait_for_opponent_moves);
+    if (this.wait_for_opponent_moves !== null) {
+      return Boolean(this.wait_for_opponent_moves);
+    }
     return this.equipe === 2;
   }
 
@@ -252,7 +260,9 @@ class BotAgent extends EventEmitter {
   }
 
   _send_playing(challenger) {
-    if (!this.opponent) return;
+    if (!this.opponent) {
+      return;
+    }
     const msg = `<font color="#33ff00">O jogador <font size="12" color="#ffffff">${this.username}</font> est\xe1 numa batalha com <font size="12" color="#ffffff">${this.opponent}</font> e n\xe3o pode aceitar seu desafio.</font>\n`;
     this.client.send_chat(msg, [challenger]);
   }
@@ -263,18 +273,26 @@ class BotAgent extends EventEmitter {
   }
 
   _send_room_chat(text) {
-    if (this.quiet) return;
+    if (this.quiet) {
+      return;
+    }
     const now = Date.now();
-    if (now - this.last_chat_at < this.chat_cooldown_ms) return;
+    if (now - this.last_chat_at < this.chat_cooldown_ms) {
+      return;
+    }
     this.last_chat_at = now;
     const msg = `<font size="12" color="#ffffff">[${this.username}]</font><font color="#cccccc"> ${text}</font>\n`;
     this.client.send_chat(msg);
   }
 
   _send_recado(text) {
-    if (this.quiet || !this.opponent || this.state !== STATE.IN_BATTLE) return;
+    if (this.quiet || !this.opponent || this.state !== STATE.IN_BATTLE) {
+      return;
+    }
     const now = Date.now();
-    if (now - this.last_chat_at < this.chat_cooldown_ms) return;
+    if (now - this.last_chat_at < this.chat_cooldown_ms) {
+      return;
+    }
     this.last_chat_at = now;
     const msg = `/system/recado:<font color="#0065FF">${this.username} - ${text}</font>\n\n`;
     this.client.send_chat(msg, [this.opponent]);
@@ -283,7 +301,9 @@ class BotAgent extends EventEmitter {
   _handle_room_action(sender, message) {
     if (message.startsWith('/system/')) {
       const colon = message.indexOf(':');
-      if (colon === -1) return;
+      if (colon === -1) {
+        return;
+      }
       const cmd = message.slice(8, colon);
       const params = message.slice(colon + 1);
 
@@ -406,11 +426,17 @@ class BotAgent extends EventEmitter {
   }
 
   _on_sendchoices(sender, params) {
-    if (sender !== this.opponent) return;
-    if (this.state !== STATE.CHOOSING && this.state !== STATE.WAITING_START) return;
+    if (sender !== this.opponent) {
+      return;
+    }
+    if (this.state !== STATE.CHOOSING && this.state !== STATE.WAITING_START) {
+      return;
+    }
 
     const parsed = parse_choices_xml(params);
-    if (!parsed) return;
+    if (!parsed) {
+      return;
+    }
     this.enemy_choices = parsed;
 
     if (this.state === STATE.WAITING_START) {
@@ -421,7 +447,9 @@ class BotAgent extends EventEmitter {
   }
 
   _try_start_battle() {
-    if (!this.my_choices || !this.enemy_choices || this.state !== STATE.CHOOSING) return;
+    if (!this.my_choices || !this.enemy_choices || this.state !== STATE.CHOOSING) {
+      return;
+    }
 
     const team1_choices = this.equipe === 1 ? this.my_choices : this.enemy_choices;
     const team2_choices = this.equipe === 2 ? this.my_choices : this.enemy_choices;
@@ -438,8 +466,12 @@ class BotAgent extends EventEmitter {
 
   _schedule_next_turn(delay_ms = this.turn_delay_ms) {
     this._schedule(() => {
-      if (this.state !== STATE.IN_BATTLE || !this.sim || !this.opponent) return;
-      if (this.my_moves !== null) return;
+      if (this.state !== STATE.IN_BATTLE || !this.sim || !this.opponent) {
+        return;
+      }
+      if (this.my_moves !== null) {
+        return;
+      }
 
       const moves = plan_turn(this.sim, this.equipe, this.difficulty, this.rng);
       const bh_dests =
@@ -448,7 +480,9 @@ class BotAgent extends EventEmitter {
           : null;
 
       this.my_moves = moves;
-      if (bh_dests) this.pending_bh_dests = bh_dests;
+      if (bh_dests) {
+        this.pending_bh_dests = bh_dests;
+      }
 
       const xml = build_moves_xml({
         player: this.equipe,
@@ -581,7 +615,9 @@ class BotAgent extends EventEmitter {
   }
 
   _on_afinou(sender) {
-    if (sender !== this.opponent) return;
+    if (sender !== this.opponent) {
+      return;
+    }
     this._log(`${sender} desistiu da batalha (afinou).`);
     this._reset_battle_state();
     this.state = STATE.IDLE;
@@ -590,7 +626,9 @@ class BotAgent extends EventEmitter {
   }
 
   _on_recado(sender) {
-    if (sender !== this.opponent || this.state !== STATE.IN_BATTLE) return;
+    if (sender !== this.opponent || this.state !== STATE.IN_BATTLE) {
+      return;
+    }
     if (this.rng() < 0.4) {
       this._schedule(() => this._send_recado(pick(this.battle_taunts, this.rng)), 500);
     }

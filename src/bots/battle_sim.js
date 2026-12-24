@@ -222,19 +222,7 @@ class BattleSim {
 
       // 2b. Colisão nave-asteroide (DANOASTEROIDE = 20 por frame de sobreposição, tag#963 pool@3627)
       if (this.scenario.cenario === 1) {
-        for (const ship of alive_list) {
-          this.scenario.asteroids.forEach((ast, idx) => {
-            if (dist(ship.x, ship.y, ast.x + ARENA.cx0, ast.y + ARENA.cy0) <= ASTEROID_RADIUS) {
-              const key = `${ship.id}:${idx}`;
-              const count = asteroid_hits.get(key) || 0;
-              // Limita a 8 frames por asteroide para aproximar o hit_mc do SWF
-              if (count < 8) {
-                asteroid_hits.set(key, count + 1);
-                add_damage(ship.id, DAMAGE.asteroid);
-              }
-            }
-          });
-        }
+        this._apply_asteroid_collisions(alive_list, asteroid_hits, add_damage);
       }
 
       // 2c. Teleporte de buraco negro (cenario === 2)
@@ -353,9 +341,13 @@ class BattleSim {
     const alive1 = this.get_team_ships(1, true).length;
     const alive2 = this.get_team_ships(2, true).length;
     let outcome = null;
-    if (alive1 === 0 && alive2 === 0) outcome = 'draw';
-    else if (alive1 === 0) outcome = 'team2';
-    else if (alive2 === 0) outcome = 'team1';
+    if (alive1 === 0 && alive2 === 0) {
+      outcome = 'draw';
+    } else if (alive1 === 0) {
+      outcome = 'team2';
+    } else if (alive2 === 0) {
+      outcome = 'team1';
+    }
 
     const completed_round = this.round;
     if (!outcome) {
@@ -369,6 +361,27 @@ class BattleSim {
       alive2,
       outcome,
     };
+  }
+
+  _apply_asteroid_collisions(alive_list, asteroid_hits, add_damage) {
+    for (const ship of alive_list) {
+      for (let idx = 0; idx < this.scenario.asteroids.length; idx += 1) {
+        const ast = this.scenario.asteroids[idx];
+        const ast_x = ast.x + ARENA.cx0;
+        const ast_y = ast.y + ARENA.cy0;
+        if (dist(ship.x, ship.y, ast_x, ast_y) > ASTEROID_RADIUS) {
+          continue;
+        }
+        const key = `${ship.id}:${idx}`;
+        const count = asteroid_hits.get(key) || 0;
+        // Limita a 8 frames por asteroide para aproximar o hit_mc do SWF
+        if (count >= 8) {
+          continue;
+        }
+        asteroid_hits.set(key, count + 1);
+        add_damage(ship.id, DAMAGE.asteroid);
+      }
+    }
   }
 }
 

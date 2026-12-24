@@ -83,7 +83,9 @@ function choose_loadout(difficulty = 'medio', equipe = 2, rng = Math.random) {
     ships = [0, 1, 2].map(() => {
       const a1 = pick_random(simple_weapons, rng);
       let a2 = pick_random(simple_weapons, rng);
-      if (a2 === a1) a2 = a1 === WEAPONS.LASER ? WEAPONS.TORPEDO : WEAPONS.LASER;
+      if (a2 === a1) {
+        a2 = a1 === WEAPONS.LASER ? WEAPONS.TORPEDO : WEAPONS.LASER;
+      }
       return {
         model: 1 + Math.floor(rng() * 5),
         arma1: a1,
@@ -126,8 +128,12 @@ function hazard_penalty(ship, x, y, scenario, planned_allies, anti_aoe_spacing) 
 
   // Evita bordas extremas
   const margin = 35;
-  if (x < ARENA.min_x + margin || x > ARENA.max_x - margin) score += 25;
-  if (y < ARENA.min_y + margin || y > ARENA.max_y - margin) score += 25;
+  if (x < ARENA.min_x + margin || x > ARENA.max_x - margin) {
+    score += 25;
+  }
+  if (y < ARENA.min_y + margin || y > ARENA.max_y - margin) {
+    score += 25;
+  }
 
   // Evita colidir com aliadas e mantém espaçamento anti-granada/EMP
   const safe_ally_dist = anti_aoe_spacing ? GRENADE_RADIUS + 25 : 60;
@@ -147,7 +153,9 @@ function hazard_penalty(ship, x, y, scenario, planned_allies, anti_aoe_spacing) 
       const cx = ast.x + ARENA.cx0;
       const cy = ast.y + ARENA.cy0;
       const d = dist(x, y, cx, cy);
-      if (d < 70) score += (70 - d) * 6;
+      if (d < 70) {
+        score += (70 - d) * 6;
+      }
     }
     if (segment_hits_asteroid(ship.x, ship.y, x, y, scenario, 8)) {
       score += 400;
@@ -157,7 +165,9 @@ function hazard_penalty(ship, x, y, scenario, planned_allies, anti_aoe_spacing) 
   // Evita buraco negro
   if (scenario.cenario === 2 && scenario.black_hole) {
     const d = dist(x, y, scenario.black_hole.x + ARENA.cx0, scenario.black_hole.y + ARENA.cy0);
-    if (d < 85) score += (85 - d) * 6;
+    if (d < 85) {
+      score += (85 - d) * 6;
+    }
   }
 
   return score;
@@ -239,7 +249,12 @@ function choose_destination(ship, target, enemies, sim, difficulty, planned_alli
       ((ship.arma1 === WEAPONS.AUTODESTRUCT || ship.arma2 === WEAPONS.AUTODESTRUCT) &&
         ship.hp <= ship.max_hp * 0.28));
 
-  const ideal_dist = wants_close ? 75 : difficulty === 'dificil' ? 185 : 220;
+  let ideal_dist = 220;
+  if (wants_close) {
+    ideal_dist = 75;
+  } else if (difficulty === 'dificil') {
+    ideal_dist = 185;
+  }
   let best = { x: ship.x, y: ship.y, cost: Infinity };
 
   for (let k = 0; k < 16; k += 1) {
@@ -253,7 +268,9 @@ function choose_destination(ship, target, enemies, sim, difficulty, planned_alli
       const d = dist(cx, cy, target.x, target.y);
       cost += Math.abs(d - ideal_dist) * 0.5;
       // Evita colisão acidental com nave inimiga mais resistente
-      if (d < 55 && target.max_hp >= ship.hp) cost += 250;
+      if (d < 55 && target.max_hp >= ship.hp) {
+        cost += 250;
+      }
       // No difícil, prefere posições com linha de tiro livre para o próximo turno
       if (difficulty === 'dificil' && segment_hits_asteroid(cx, cy, target.x, target.y, sim.scenario, 4)) {
         cost += 45;
@@ -295,8 +312,13 @@ function choose_weapon_and_aim(ship, dest, target, enemies, scenario, difficulty
     aim_y = clamp(target.y + vy * 0.2, ARENA.min_y, ARENA.max_y);
   }
 
-  // Ruído de mira por dificuldade
-  const jitter = difficulty === 'facil' ? 80 : difficulty === 'medio' ? 20 : 3;
+  // Ruído de mira por dificuldade (em pixels)
+  let jitter = 3;
+  if (difficulty === 'facil') {
+    jitter = 80;
+  } else if (difficulty === 'medio') {
+    jitter = 20;
+  }
   aim_x = clamp(aim_x + (rng() - 0.5) * 2 * jitter, ARENA.min_x, ARENA.max_x);
   aim_y = clamp(aim_y + (rng() - 0.5) * 2 * jitter, ARENA.min_y, ARENA.max_y);
 

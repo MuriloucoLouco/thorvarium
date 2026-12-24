@@ -6,11 +6,15 @@ const { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } = require('./services/account
 const SENSITIVE_COMMANDS = new Set(['register', 'identify', 'login', 'ghost']);
 
 function mask_sensitive_command(safe_text) {
-  if (typeof safe_text !== 'string' || !safe_text.startsWith('/')) return safe_text;
+  if (typeof safe_text !== 'string' || !safe_text.startsWith('/')) {
+    return safe_text;
+  }
   const trimmed = safe_text.trim();
   const parts = trimmed.split(/\s+/);
   const cmd = parts[0].slice(1).toLowerCase();
-  if (!SENSITIVE_COMMANDS.has(cmd)) return safe_text;
+  if (!SENSITIVE_COMMANDS.has(cmd)) {
+    return safe_text;
+  }
   if (cmd === 'ghost' && parts.length >= 2) {
     return `${parts[0]} ${parts[1]} ***`;
   }
@@ -22,8 +26,12 @@ function format_duration(ms) {
   const h = Math.floor(total_s / 3600);
   const m = Math.floor((total_s % 3600) / 60);
   const s = total_s % 60;
-  if (h > 0) return `${h}h ${m}m`;
-  if (m > 0) return `${m}m ${s}s`;
+  if (h > 0) {
+    return `${h}h ${m}m`;
+  }
+  if (m > 0) {
+    return `${m}m ${s}s`;
+  }
   return `${s}s`;
 }
 
@@ -322,8 +330,19 @@ function handle_chat_command(ctx, user, room_users, safe_text) {
     }
 
     const st = ctx.stats ? ctx.stats.get_player(target ? target.username : target_name) : null;
-    const display_name = target ? target.username : (st ? st.username : target_name);
-    const tipo = is_bot_name(display_name) ? 'Bot' : (is_reg ? 'Piloto (Registrado)' : 'Piloto');
+    let display_name = target_name;
+    if (target) {
+      display_name = target.username;
+    } else if (st) {
+      display_name = st.username;
+    }
+
+    let tipo = 'Piloto';
+    if (is_bot_name(display_name)) {
+      tipo = 'Bot';
+    } else if (is_reg) {
+      tipo = 'Piloto (Registrado)';
+    }
     const lines = [`<font color="#00CCFF"><b>--- WHOIS: ${display_name} ---</b></font><BR>`];
 
     if (target) {

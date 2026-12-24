@@ -1,38 +1,75 @@
 'use strict';
 
-function parse_positive_int(value, fallback) {
-  if (value === undefined || value === null || value === '') return fallback;
-  const parsed = Number.parseInt(String(value), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
+const { load_storage_config } = require('../shared/storage/config.js');
 
-function parse_bool(value, fallback = false) {
-  if (value === undefined || value === null || value === '') return fallback;
-  const normalized = String(value).trim().toLowerCase();
-  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
-  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+function parse_positive_int(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const parsed = Number.parseInt(String(value), 10);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return parsed;
+  }
   return fallback;
 }
 
+function parse_bool(value, fallback = false) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) {
+    return true;
+  }
+  if (['0', 'false', 'no', 'off'].includes(normalized)) {
+    return false;
+  }
+  return fallback;
+}
+
+function parse_csv_list(value, fallback = []) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const parts = String(value).split(',');
+  const result = [];
+  for (const part of parts) {
+    const item = part.trim();
+    if (item) {
+      result.push(item);
+    }
+  }
+  return result;
+}
+
 function load_config(env = process.env) {
+  const default_proxies = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+  const default_reserved = ['admin', 'moderador', 'moderator', 'sistema', 'system'];
+  const port = env.PORT !== undefined
+    ? Number.parseInt(String(env.PORT), 10)
+    : 9000;
+  const accounts_file = env.ACCOUNTS_FILE !== undefined
+    ? env.ACCOUNTS_FILE
+    : 'data/accounts.json';
+  const motd_delay_ms = env.MOTD_DELAY_MS !== undefined
+    ? Math.max(0, Number.parseInt(String(env.MOTD_DELAY_MS), 10) || 0)
+    : 300;
+  const reserved_usernames = env.RESERVED_USERNAMES !== undefined
+    ? parse_csv_list(env.RESERVED_USERNAMES, [])
+    : default_reserved;
+
   return Object.freeze({
     host: env.HOST || '0.0.0.0',
-    port: env.PORT !== undefined ? Number.parseInt(String(env.PORT), 10) : 9000,
+    port,
     debug_mode: parse_bool(env.DEBUG_MODE, false),
 
     // Limites de usuários, conexões e moderação
     max_users: parse_positive_int(env.MAX_USERS, 99999),
     max_connections_per_ip: parse_positive_int(env.MAX_CONNECTIONS_PER_IP, 10),
-    trusted_proxy_ips: env.TRUSTED_PROXY_IPS
-      ? String(env.TRUSTED_PROXY_IPS).split(',').map((s) => s.trim()).filter(Boolean)
-      : ['127.0.0.1', '::1', '::ffff:127.0.0.1'],
+    trusted_proxy_ips: parse_csv_list(env.TRUSTED_PROXY_IPS, default_proxies),
     trusted_proxy_max_connections: parse_positive_int(env.TRUSTED_PROXY_MAX_CONNECTIONS, 200),
-    banned_ips: env.BANNED_IPS
-      ? String(env.BANNED_IPS).split(',').map((s) => s.trim()).filter(Boolean)
-      : [],
-    reserved_usernames: env.RESERVED_USERNAMES !== undefined
-      ? String(env.RESERVED_USERNAMES).split(',').map((s) => s.trim()).filter(Boolean)
-      : ['admin', 'moderador', 'moderator', 'sistema', 'system'],
+    banned_ips: parse_csv_list(env.BANNED_IPS, []),
+    reserved_usernames,
 
     // Limites de rede / memória por socket
     max_packet_bytes: parse_positive_int(env.MAX_PACKET_BYTES, 64 * 1024),
@@ -57,11 +94,12 @@ function load_config(env = process.env) {
     log_format: env.LOG_FORMAT || 'text',
     record_battles: parse_bool(env.RECORD_BATTLES, false),
     replays_dir: env.REPLAYS_DIR || 'data/replays',
-    accounts_file: env.ACCOUNTS_FILE !== undefined ? env.ACCOUNTS_FILE : 'data/accounts.json',
+    accounts_file,
     identify_timeout_ms: parse_positive_int(env.IDENTIFY_TIMEOUT_MS, 30000),
     motd_enabled: parse_bool(env.MOTD_ENABLED, true),
-    motd_delay_ms: env.MOTD_DELAY_MS !== undefined ? Math.max(0, Number.parseInt(String(env.MOTD_DELAY_MS), 10) || 0) : 300,
+    motd_delay_ms,
     motd_text: env.MOTD_TEXT || '',
+    storage_config: load_storage_config(env),
   });
 }
 

@@ -30,9 +30,10 @@ function create_logger({
   log_file = '',
   log_format = 'text',
   service = '',
+  sink = null,
 } = {}) {
   let file_stream = null;
-  if (log_file) {
+  if (log_file && !sink) {
     try {
       const resolved = path.resolve(log_file);
       fs.mkdirSync(path.dirname(resolved), { recursive: true });
@@ -57,6 +58,17 @@ function create_logger({
         stream.write(`${prefix} ${msg} ${formatted}\n`);
       } else {
         stream.write(`${prefix} ${msg}\n`);
+      }
+    }
+
+    if (sink && typeof sink.write === 'function') {
+      try {
+        const record = { ts, level, msg: strip_ansi(msg) };
+        if (service) record.service = service;
+        if (extra !== undefined) record.extra = extra;
+        sink.write(record);
+      } catch (_) {
+        // Nunca deixar erro de sink de log recursivamente quebrar o logger
       }
     }
 

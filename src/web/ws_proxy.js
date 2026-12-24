@@ -41,12 +41,16 @@ function get_client_ip(req, trust_proxy) {
 
 function is_origin_allowed(req, allowed_origins) {
   const origin = req.headers.origin;
-  if (!origin) return true;
+  if (!origin) {
+    return true;
+  }
   if (Array.isArray(allowed_origins) && allowed_origins.length > 0) {
     return allowed_origins.includes(origin);
   }
   const host = req.headers.host;
-  if (!host) return false;
+  if (!host) {
+    return false;
+  }
   try {
     const parsed = new URL(origin);
     return parsed.host === host;
@@ -63,8 +67,13 @@ function reject_upgrade(socket, status_line) {
 }
 
 function normalize_ip(ip) {
-  if (!ip) return 'unknown';
-  return ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+  if (!ip) {
+    return 'unknown';
+  }
+  if (ip.startsWith('::ffff:')) {
+    return ip.slice(7);
+  }
+  return ip;
 }
 
 function create_ws_proxy({
@@ -83,8 +92,11 @@ function create_ws_proxy({
 
   function release_ip(ip) {
     const current = connections_by_ip.get(ip) || 0;
-    if (current <= 1) connections_by_ip.delete(ip);
-    else connections_by_ip.set(ip, current - 1);
+    if (current <= 1) {
+      connections_by_ip.delete(ip);
+    } else {
+      connections_by_ip.set(ip, current - 1);
+    }
   }
 
   function handle_upgrade(req, ws_socket, head) {
@@ -136,13 +148,19 @@ function create_ws_proxy({
 
     let closed = false;
     function cleanup() {
-      if (closed) return;
+      if (closed) {
+        return;
+      }
       closed = true;
       release_ip(ip);
       active_sockets.delete(ws_socket);
       active_sockets.delete(tcp_socket);
-      if (!ws_socket.destroyed) ws_socket.destroy();
-      if (!tcp_socket.destroyed) tcp_socket.destroy();
+      if (!ws_socket.destroyed) {
+        ws_socket.destroy();
+      }
+      if (!tcp_socket.destroyed) {
+        tcp_socket.destroy();
+      }
     }
 
     // Bufferiza frames enviados pelo cliente antes da conexão TCP concluir
@@ -150,7 +168,9 @@ function create_ws_proxy({
     let tcp_ready = false;
 
     function forward_to_tcp(buf) {
-      if (closed || buf.length === 0) return;
+      if (closed || buf.length === 0) {
+        return;
+      }
       if (!tcp_ready) {
         pending_tcp_writes.push(buf);
         return;
@@ -171,7 +191,9 @@ function create_ws_proxy({
     });
 
     tcp_socket.on('data', (chunk) => {
-      if (closed || ws_socket.destroyed || !ws_socket.writable) return;
+      if (closed || ws_socket.destroyed || !ws_socket.writable) {
+        return;
+      }
       ws_socket.write(build_ws_frame(0x02, chunk));
     });
 
@@ -202,11 +224,15 @@ function create_ws_proxy({
         let offset = 2;
 
         if (payload_len === 126) {
-          if (ws_buffer.length < 4) return;
+          if (ws_buffer.length < 4) {
+            return;
+          }
           payload_len = ws_buffer.readUInt16BE(2);
           offset = 4;
         } else if (payload_len === 127) {
-          if (ws_buffer.length < 10) return;
+          if (ws_buffer.length < 10) {
+            return;
+          }
           const big_len = ws_buffer.readBigUInt64BE(2);
           if (big_len > BigInt(max_frame_bytes)) {
             cleanup();
@@ -224,7 +250,9 @@ function create_ws_proxy({
 
         const mask_len = masked ? 4 : 0;
         const total_len = offset + mask_len + payload_len;
-        if (ws_buffer.length < total_len) return;
+        if (ws_buffer.length < total_len) {
+          return;
+        }
 
         let payload = Buffer.from(ws_buffer.subarray(offset + mask_len, total_len));
         if (masked) {
@@ -262,8 +290,14 @@ function create_ws_proxy({
     }
 
     ws_socket.on('data', (chunk) => {
-      if (closed) return;
-      ws_buffer = ws_buffer.length === 0 ? chunk : Buffer.concat([ws_buffer, chunk]);
+      if (closed) {
+        return;
+      }
+      if (ws_buffer.length === 0) {
+        ws_buffer = chunk;
+      } else {
+        ws_buffer = Buffer.concat([ws_buffer, chunk]);
+      }
       process_ws_buffer();
     });
 

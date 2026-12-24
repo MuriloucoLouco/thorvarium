@@ -17,20 +17,28 @@ function sanitize_user_text(raw, max_length) {
 
 function parse_system_command(message, user, recipients, store, config) {
   const colon_idx = message.indexOf(':');
-  if (colon_idx === -1) return null;
+  if (colon_idx === -1) {
+    return null;
+  }
 
   // Pula o prefixo "/system/" (8 caracteres)
   const command = message.slice(8, colon_idx);
   const parameters = message.slice(colon_idx + 1);
 
   if (command === 'desafio') {
-    if (parameters !== user.username) return null;
-    if (recipients.length !== 1 || recipients[0].clientID === user.clientID) return null;
+    if (parameters !== user.username) {
+      return null;
+    }
+    if (recipients.length !== 1 || recipients[0].clientID === user.clientID) {
+      return null;
+    }
     return { kind: 'command', command: 'desafio', parameters, target: recipients[0] };
   }
 
   if (command === 'gamestart') {
-    if (parameters !== user.username) return null;
+    if (parameters !== user.username) {
+      return null;
+    }
     if (recipients.length !== 1 || !store.is_in_battle_with(user.clientID, recipients[0].clientID)) {
       return null;
     }
@@ -51,14 +59,20 @@ function parse_system_command(message, user, recipients, store, config) {
   }
 
   if (command === 'afinou') {
-    if (parameters !== '') return null;
-    if (recipients.length !== 1 || recipients[0].clientID === user.clientID) return null;
+    if (parameters !== '') {
+      return null;
+    }
+    if (recipients.length !== 1 || recipients[0].clientID === user.clientID) {
+      return null;
+    }
     const target = recipients[0];
     const allowed =
       store.is_in_battle_with(user.clientID, target.clientID) ||
       store.has_challenge(target.clientID, user.clientID) ||
       store.get_battle_for_user(user.clientID) !== null;
-    if (!allowed) return null;
+    if (!allowed) {
+      return null;
+    }
     return { kind: 'command', command: 'afinou', parameters: '', target };
   }
 
@@ -66,23 +80,33 @@ function parse_system_command(message, user, recipients, store, config) {
     if (recipients.length !== 1 || !store.is_in_battle_with(user.clientID, recipients[0].clientID)) {
       return null;
     }
-    const suffix = parameters.endsWith('</font><BR>')
-      ? '</font><BR>'
-      : parameters.endsWith('</font>\n\n')
-        ? '</font>\n\n'
-        : null;
-    if (!suffix) return null;
+    // Versões do SWF variam o fechamento entre "</font><BR>" e "</font>\n\n".
+    let suffix = null;
+    if (parameters.endsWith('</font><BR>')) {
+      suffix = '</font><BR>';
+    } else if (parameters.endsWith('</font>\n\n')) {
+      suffix = '</font>\n\n';
+    }
+    if (!suffix) {
+      return null;
+    }
 
     // Extrai "#RRGGBB" de <font color="#RRGGBB">
     const color = parameters.slice(13, 20);
-    if (!ALLOWED_RECADO_COLORS.has(color)) return null;
+    if (!ALLOWED_RECADO_COLORS.has(color)) {
+      return null;
+    }
 
     const expected_prefix = `<font color="${color}">${user.username} - `;
-    if (!parameters.startsWith(expected_prefix)) return null;
+    if (!parameters.startsWith(expected_prefix)) {
+      return null;
+    }
 
     const raw_text = parameters.slice(expected_prefix.length, -suffix.length);
     const safe_text = sanitize_user_text(raw_text, config.max_chat_length);
-    if (safe_text === null) return null;
+    if (safe_text === null) {
+      return null;
+    }
 
     return {
       kind: 'command',
@@ -141,7 +165,9 @@ function parse_broadcast(message, user, store) {
   }
 
   const opponent = store.get_opponent(user.clientID);
-  if (!opponent) return null;
+  if (!opponent) {
+    return null;
+  }
 
   if (message === `<font color="#ffffff" size="12">Nova batalha! ${user.username} X ${opponent.username}.</font>\n`) {
     return { kind: 'broadcast', data: 'newbattle', opponent };
@@ -176,7 +202,9 @@ function parse_chat(message, user, config) {
 
   const raw_text = message.slice(prefix.length, -suffix.length);
   const safe_text = sanitize_user_text(raw_text, config.max_chat_length);
-  if (safe_text === null) return null;
+  if (safe_text === null) {
+    return null;
+  }
 
   return { kind: 'chat', data: safe_text };
 }

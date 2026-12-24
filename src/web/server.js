@@ -58,12 +58,13 @@ function serve_file(res, file_path) {
 
 function create_web_server(overrides = {}) {
   const config = Object.freeze({ ...load_web_config(), ...overrides });
-  const logger = create_logger({
+  const logger = overrides.logger || create_logger({
     debug_mode: config.debug_mode,
     silent: Boolean(overrides.silent),
     log_file: config.log_file,
     log_format: config.log_format,
     service: 'web',
+    sink: overrides.log_sink || null,
   });
 
   const public_dir = overrides.public_dir || path.resolve(__dirname, '../../public');

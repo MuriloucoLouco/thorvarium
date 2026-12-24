@@ -1,8 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const fs = require('node:fs');
-const path = require('node:path');
+const { create_adapter: create_file_adapter } = require('../../shared/storage/adapters/file.js');
 
 const MIN_PASSWORD_LENGTH = 4;
 const MAX_PASSWORD_LENGTH = 64;
@@ -15,61 +14,37 @@ function default_stats() {
   return { wins: 0, losses: 0, draws: 0, streak: 0, best_streak: 0 };
 }
 
-function create_accounts_service({ accounts_file = '', logger = null } = {}) {
+function create_accounts_service({ accounts_file = '', storage = null, logger = null } = {}) {
   // lower_username -> { username, salt, hash, created_at, stats }
-  const accounts = new Map();
-  const resolved_file = accounts_file ? path.resolve(accounts_file) : '';
+  let accounts = new Map();
 
-  if (resolved_file && fs.existsSync(resolved_file)) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(resolved_file, 'utf8'));
-      if (raw && typeof raw === 'object') {
-        for (const [key, val] of Object.entries(raw)) {
-          if (val && typeof val.username === 'string' && typeof val.salt === 'string' && typeof val.hash === 'string') {
-            const st = val.stats && typeof val.stats === 'object' ? val.stats : {};
-            accounts.set(key.toLowerCase(), {
-              username: val.username,
-              salt: val.salt,
-              hash: val.hash,
-              created_at: val.created_at || new Date().toISOString(),
-              stats: {
-                wins: Number(st.wins) || 0,
-                losses: Number(st.losses) || 0,
-                draws: Number(st.draws) || 0,
-                streak: Number(st.streak) || 0,
-                best_streak: Number(st.best_streak) || 0,
-              },
-            });
-          }
-        }
+  // Quando nenhum storage externo é injetado, mantém fallback direto em arquivo JSON
+  // (retrocompatibilidade com testes unitários antigos que passam só accounts_file).
+  const adapter = storage || create_file_adapter({ accounts_file }, { logger }).accounts;
+
+  if (typeof adapter.load_all_sync === 'function') {
+    accounts = adapter.load_all_sync();
+  }
+
+  async function init() {
+    if (typeof adapter.load_all === 'function') {
+      const loaded = await adapter.load_all();
+      if (loaded instanceof Map) {
+        accounts = loaded;
       }
-      if (logger) logger.info(`Contas carregadas de "${resolved_file}": ${accounts.size}`);
-    } catch (err) {
-      if (logger) logger.warn(`Falha ao carregar contas de "${resolved_file}": ${err.message}`);
     }
   }
 
-  function persist() {
-    if (!resolved_file) return;
-    const tmp_file = `${resolved_file}.tmp`;
-    try {
-      fs.mkdirSync(path.dirname(resolved_file), { recursive: true });
-      const obj = Object.create(null);
-      for (const [k, v] of accounts.entries()) {
-        obj[k] = v;
-      }
-      fs.writeFileSync(tmp_file, JSON.stringify(obj, null, 2), 'utf8');
-      fs.renameSync(tmp_file, resolved_file);
-    } catch (err) {
-      try {
-        if (fs.existsSync(tmp_file)) fs.unlinkSync(tmp_file);
-      } catch (_) {}
-      if (logger) logger.warn(`Falha ao salvar contas em "${resolved_file}": ${err.message}`);
+  async function flush() {
+    if (typeof adapter.flush === 'function') {
+      await adapter.flush();
     }
   }
 
   function is_registered(username) {
-    if (typeof username !== 'string' || !username) return false;
+    if (typeof username !== 'string' || !username) {
+      return false;
+    }
     return accounts.has(username.toLowerCase());
   }
 
@@ -81,7 +56,10 @@ function create_accounts_service({ accounts_file = '', logger = null } = {}) {
     if (accounts.has(key)) {
       return { ok: false, error: 'already_registered' };
     }
-    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+    const invalid_pass = typeof password !== 'string'
+      || password.length < MIN_PASSWORD_LENGTH
+      || password.length > MAX_PASSWORD_LENGTH;
+    if (invalid_pass) {
       return { ok: false, error: 'invalid_password' };
     }
 
@@ -103,33 +81,49 @@ function create_accounts_service({ accounts_file = '', logger = null } = {}) {
       },
     };
     accounts.set(key, account);
-    persist();
+    adapter.save(key, account);
     return { ok: true, account };
   }
 
   function verify(username, password) {
-    if (typeof username !== 'string' || typeof password !== 'string') return false;
+    if (typeof username !== 'string' || typeof password !== 'string') {
+      return false;
+    }
     const acc = accounts.get(username.toLowerCase());
-    if (!acc) return false;
+    if (!acc) {
+      return false;
+    }
     const derived = Buffer.from(hash_password(password, acc.salt), 'hex');
     const expected = Buffer.from(acc.hash, 'hex');
-    if (derived.length !== expected.length) return false;
+    if (derived.length !== expected.length) {
+      return false;
+    }
+    // Comparação em tempo constante evita vazamento de timing da senha.
     return crypto.timingSafeEqual(derived, expected);
   }
 
   function get_stats(username) {
-    if (typeof username !== 'string') return null;
+    if (typeof username !== 'string') {
+      return null;
+    }
     const acc = accounts.get(username.toLowerCase());
-    if (!acc) return null;
+    if (!acc) {
+      return null;
+    }
     return { username: acc.username, ...acc.stats };
   }
 
   function update_stats(username, updater) {
-    if (typeof username !== 'string') return null;
-    const acc = accounts.get(username.toLowerCase());
-    if (!acc) return null;
+    if (typeof username !== 'string') {
+      return null;
+    }
+    const key = username.toLowerCase();
+    const acc = accounts.get(key);
+    if (!acc) {
+      return null;
+    }
     updater(acc.stats);
-    persist();
+    adapter.save(key, acc);
     return { username: acc.username, ...acc.stats };
   }
 
@@ -142,6 +136,8 @@ function create_accounts_service({ accounts_file = '', logger = null } = {}) {
   }
 
   return {
+    init,
+    flush,
     is_registered,
     register,
     verify,

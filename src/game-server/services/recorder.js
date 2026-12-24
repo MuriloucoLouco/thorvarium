@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { create_adapter: create_file_adapter } = require('../../shared/storage/adapters/file.js');
 
 const SCHEMA_VERSION = 1;
 
@@ -9,14 +10,7 @@ function is_bot_username(username) {
   return typeof username === 'string' && username.toUpperCase().startsWith('[BOT]');
 }
 
-function get_daily_filename(dir, date = new Date()) {
-  const yyyy = date.getUTCFullYear();
-  const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(date.getUTCDate()).padStart(2, '0');
-  return path.join(dir, `battles-${yyyy}-${mm}-${dd}.jsonl`);
-}
-
-function create_battle_recorder({ enabled = false, dir = 'data/replays', logger = null } = {}) {
+function create_battle_recorder({ enabled = false, dir = 'data/replays', storage = null, logger = null } = {}) {
   if (!enabled) {
     return {
       enabled: false,
@@ -28,7 +22,10 @@ function create_battle_recorder({ enabled = false, dir = 'data/replays', logger 
   }
 
   const resolved_dir = path.resolve(dir);
-  fs.mkdirSync(resolved_dir, { recursive: true });
+  const adapter = storage || create_file_adapter({ replays_dir: resolved_dir }, { logger }).replays;
+  if (!storage) {
+    fs.mkdirSync(resolved_dir, { recursive: true });
+  }
 
   // battle_id -> objeto em construção até a batalha terminar
   const active = new Map();
@@ -94,8 +91,7 @@ function create_battle_recorder({ enabled = false, dir = 'data/replays', logger 
     };
 
     try {
-      const target_file = get_daily_filename(resolved_dir, new Date(now));
-      fs.appendFileSync(target_file, `${JSON.stringify(record)}\n`, 'utf8');
+      adapter.save(record);
     } catch (err) {
       if (logger) {
         logger.warn(`Falha ao gravar replay da batalha #${battle_id}: ${err.message}`);

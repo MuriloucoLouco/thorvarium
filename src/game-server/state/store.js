@@ -57,45 +57,65 @@ function create_user(state, username, socket) {
 }
 
 function get_user_by_id(state, clientID) {
-  const id = typeof clientID === 'number' ? clientID : Number.parseInt(String(clientID), 10);
-  if (!Number.isFinite(id)) return null;
+  const id = typeof clientID === 'number'
+    ? clientID
+    : Number.parseInt(String(clientID), 10);
+  if (!Number.isFinite(id)) {
+    return null;
+  }
   return state.users_by_id.get(id) || null;
 }
 
 function get_user_by_socket(state, socket) {
   const id = state.user_id_by_socket.get(socket);
-  if (id === undefined) return null;
+  if (id === undefined) {
+    return null;
+  }
   return state.users_by_id.get(id) || null;
 }
 
 function get_user_by_username(state, username) {
-  if (typeof username !== 'string') return null;
+  if (typeof username !== 'string') {
+    return null;
+  }
   const id = state.user_id_by_lower_name.get(username.toLowerCase());
-  if (id === undefined) return null;
+  if (id === undefined) {
+    return null;
+  }
   return state.users_by_id.get(id) || null;
 }
 
 function has_username(state, username) {
-  if (typeof username !== 'string') return false;
+  if (typeof username !== 'string') {
+    return false;
+  }
   return state.user_id_by_lower_name.has(username.toLowerCase());
 }
 
 function get_room_users(state, roomID) {
-  if (!roomID) return [];
+  if (!roomID) {
+    return [];
+  }
   const member_ids = state.rooms.get(roomID);
-  if (!member_ids || member_ids.size === 0) return [];
+  if (!member_ids || member_ids.size === 0) {
+    return [];
+  }
 
   const list = [];
   for (const id of member_ids) {
     const user = state.users_by_id.get(id);
-    if (user) list.push(user);
+    if (user) {
+      list.push(user);
+    }
   }
   return list;
 }
 
 function leave_room(state, clientID) {
   const user = get_user_by_id(state, clientID);
-  if (!user || !user.roomID) return '';
+  if (!user || !user.roomID) {
+    return '';
+  }
 
   const old_room_id = user.roomID;
   const members = state.rooms.get(old_room_id);
@@ -111,7 +131,9 @@ function leave_room(state, clientID) {
 
 function enter_room(state, clientID, roomID) {
   const user = get_user_by_id(state, clientID);
-  if (!user || !roomID) return { previous_room_id: '' };
+  if (!user || !roomID) {
+    return { previous_room_id: '' };
+  }
 
   const previous_room_id = user.roomID;
   if (previous_room_id && previous_room_id !== roomID) {
@@ -153,7 +175,9 @@ function create_challenge(state, from_id, to_id, now = Date.now()) {
 function has_challenge(state, from_id, to_id, now = Date.now()) {
   const key = `${from_id}:${to_id}`;
   const ch = state.challenges.get(key);
-  if (!ch) return false;
+  if (!ch) {
+    return false;
+  }
   if (ch.expires_at <= now) {
     state.challenges.delete(key);
     return false;
@@ -174,7 +198,9 @@ function clear_challenges_for_user(state, clientID) {
 }
 
 function start_battle(state, p1_id, p2_id, now = Date.now()) {
-  if (p1_id === p2_id) return null;
+  if (p1_id === p2_id) {
+    return null;
+  }
   if (state.battle_id_by_user_id.has(p1_id) || state.battle_id_by_user_id.has(p2_id)) {
     return null;
   }
@@ -191,20 +217,26 @@ function start_battle(state, p1_id, p2_id, now = Date.now()) {
 
 function get_battle_for_user(state, clientID) {
   const battle_id = state.battle_id_by_user_id.get(clientID);
-  if (battle_id === undefined) return null;
+  if (battle_id === undefined) {
+    return null;
+  }
   return state.battles.get(battle_id) || null;
 }
 
 function get_opponent(state, clientID) {
   const battle = get_battle_for_user(state, clientID);
-  if (!battle) return null;
+  if (!battle) {
+    return null;
+  }
   const opponent_id = battle.p1 === clientID ? battle.p2 : battle.p1;
   return state.users_by_id.get(opponent_id) || null;
 }
 
 function is_in_battle_with(state, user_id_a, user_id_b) {
   const battle = get_battle_for_user(state, user_id_a);
-  if (!battle) return false;
+  if (!battle) {
+    return false;
+  }
   return (
     (battle.p1 === user_id_a && battle.p2 === user_id_b) ||
     (battle.p1 === user_id_b && battle.p2 === user_id_a)
@@ -213,7 +245,9 @@ function is_in_battle_with(state, user_id_a, user_id_b) {
 
 function end_battle_for_user(state, clientID) {
   const battle = get_battle_for_user(state, clientID);
-  if (!battle) return null;
+  if (!battle) {
+    return null;
+  }
 
   state.battles.delete(battle.id);
   state.battle_id_by_user_id.delete(battle.p1);
@@ -228,7 +262,9 @@ function end_battle_for_user(state, clientID) {
 
 function remove_user(state, clientID) {
   const user = get_user_by_id(state, clientID);
-  if (!user) return null;
+  if (!user) {
+    return null;
+  }
 
   const roomID = leave_room(state, user.clientID);
   const ended_battle = end_battle_for_user(state, user.clientID);

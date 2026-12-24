@@ -34,6 +34,15 @@ npm run web
 npm run bots
 ```
 
+Para economizar RAM (ex.: hospedagem barata), você também pode subir os **3 serviços no mesmo processo Node.js** sem perder a separação dos módulos:
+
+```shell
+npm run all
+# ou com outro preset de bots / sem bots:
+npm run all -- --config config/bots.andrezitos.json
+npm run all -- --no-bots
+```
+
 Depois de subir o servidor do jogo e o servidor web, abra **http://127.0.0.1:8080** no navegador para jogar **Thorvarium 2**.
 
 > **Também funciona fora do navegador:** se preferir jogar pelo Ruffle Desktop ou Flash Player Standalone, basta abrir `swf/patched/thorvarium2.swf` (ou `1.3` / `1.2`):

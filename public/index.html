@@ -48,14 +48,59 @@
         },
       ],
     };
-  </script>
-  <script src="/ruffle/ruffle.js"></script>
-  <script>
-    window.addEventListener('DOMContentLoaded', () => {
-      const ruffle = window.RufflePlayer.newest();
+
+    const RUFFLE_CDN_URL = 'https://unpkg.com/@ruffle-rs/ruffle@0.8.0/ruffle.js';
+    const RUFFLE_LOCAL_URL = '/ruffle/ruffle.js';
+
+    function startPlayer() {
+      const ruffle = window.RufflePlayer && window.RufflePlayer.newest();
+      if (!ruffle) return false;
+      const container = document.getElementById('game');
+      if (container.childElementCount > 0) return true;
       const player = ruffle.createPlayer();
-      document.getElementById('game').appendChild(player);
+      container.appendChild(player);
       player.load('/swf/thorvarium2.swf?v=2');
+      return true;
+    }
+
+    function loadScript(src, timeoutMs) {
+      return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        let done = false;
+        const finish = (err) => {
+          if (done) return;
+          done = true;
+          if (timer) clearTimeout(timer);
+          if (err) {
+            script.remove();
+            reject(err);
+          } else {
+            resolve();
+          }
+        };
+        const timer = timeoutMs ? setTimeout(() => finish(new Error('timeout')), timeoutMs) : null;
+        script.src = src;
+        script.async = true;
+        script.onload = () => finish();
+        script.onerror = () => finish(new Error(`failed to load ${src}`));
+        document.head.appendChild(script);
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      try {
+        await loadScript(RUFFLE_CDN_URL, 10000);
+        if (startPlayer()) return;
+      } catch (_) {
+        // Fallback para Ruffle self-hosted local
+      }
+
+      try {
+        await loadScript(RUFFLE_LOCAL_URL, 0);
+        startPlayer();
+      } catch (err) {
+        console.error('Falha ao carregar Ruffle (CDN e local):', err);
+      }
     });
   </script>
 </body>

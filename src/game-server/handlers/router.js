@@ -22,10 +22,16 @@ const VALID_USERNAME_RE = /^[0-9a-zA-Z_.\-\[\]\xC0-\xD6\xD8-\xF6\xF8-\xFF]+$/;
 
 // xml2js devolve string direta ou objeto { _: texto } quando a tag tem atributos
 function extract_text_content(node_arr) {
-  if (!Array.isArray(node_arr) || node_arr.length === 0) return null;
+  if (!Array.isArray(node_arr) || node_arr.length === 0) {
+    return null;
+  }
   const first = node_arr[0];
-  if (typeof first === 'string') return first;
-  if (first && typeof first._ === 'string') return first._;
+  if (typeof first === 'string') {
+    return first;
+  }
+  if (first && typeof first._ === 'string') {
+    return first._;
+  }
   return null;
 }
 
@@ -34,9 +40,13 @@ function send(ctx, socket, payload) {
 }
 
 function broadcast_exit(ctx, roomID, user) {
-  if (!roomID || !user) return;
+  if (!roomID || !user) {
+    return;
+  }
   const room_users = ctx.store.get_room_users(roomID);
-  if (room_users.length === 0) return;
+  if (room_users.length === 0) {
+    return;
+  }
 
   const xml = build_participant_exited(roomID, user);
   for (const room_user of room_users) {
@@ -45,7 +55,9 @@ function broadcast_exit(ctx, roomID, user) {
 }
 
 function disconnect_user(ctx, user) {
-  if (!user) return;
+  if (!user) {
+    return;
+  }
   clear_identify_timer(user);
   if (user.motd_timer) {
     clearTimeout(user.motd_timer);
@@ -53,7 +65,9 @@ function disconnect_user(ctx, user) {
   }
   const active_battle = ctx.store.get_battle_for_user(user.clientID);
   const removed = ctx.store.remove_user(user.clientID);
-  if (!removed) return;
+  if (!removed) {
+    return;
+  }
 
   if (removed.roomID) {
     broadcast_exit(ctx, removed.roomID, removed.user);
@@ -80,7 +94,9 @@ function disconnect_user(ctx, user) {
 function handle_login(ctx, xml, socket) {
   const node = xml['System.Login'] && xml['System.Login'][0];
   const msgID = node && node.$ && node.$.msgID;
-  if (!msgID) return build_exception(0);
+  if (!msgID) {
+    return build_exception(0);
+  }
 
   if (!ctx.moderation.allow_login(socket)) {
     ctx.logger.warn(`Rate limit de login excedido para ${socket.remoteAddress}`);
@@ -125,7 +141,9 @@ function handle_logout(ctx, xml, socket) {
   const msgID = attrs && attrs.msgID;
   const clientID = attrs && attrs.clientID;
 
-  if (!msgID) return build_exception(0);
+  if (!msgID) {
+    return build_exception(0);
+  }
 
   const user = ctx.store.get_user_by_id(clientID);
   if (!user || user.socket !== socket) {
@@ -144,7 +162,9 @@ function handle_room_enter(ctx, xml, socket) {
   const roomID = attrs && attrs.roomID;
   const clientID = attrs && attrs.clientID;
 
-  if (!msgID) return build_exception(0);
+  if (!msgID) {
+    return build_exception(0);
+  }
 
   const user = ctx.store.get_user_by_id(clientID);
   if (!roomID || roomID.length > 64 || !user || user.socket !== socket) {
@@ -162,7 +182,9 @@ function handle_room_enter(ctx, xml, socket) {
   if (previous_room_id !== roomID) {
     const entered_xml = build_participant_entered(roomID, user);
     for (const room_user of room_users) {
-      if (room_user.clientID === user.clientID) continue;
+      if (room_user.clientID === user.clientID) {
+        continue;
+      }
       send(ctx, room_user.socket, entered_xml);
     }
   }
@@ -181,7 +203,9 @@ function handle_room_enter(ctx, xml, socket) {
 
   const send_welcome_messages = () => {
     user.motd_timer = null;
-    if (!socket || socket.destroyed || user.roomID !== roomID) return;
+    if (!socket || socket.destroyed || user.roomID !== roomID) {
+      return;
+    }
 
     if (should_send_motd) {
       const motd_xml = build_room_action(user.username, roomID, build_motd(ctx, roomID));
@@ -203,17 +227,23 @@ function handle_room_enter(ctx, xml, socket) {
       }
       user.identify_timer = setTimeout(() => {
         user.identify_timer = null;
-        if (user.authenticated || !socket || socket.destroyed) return;
+        if (user.authenticated || !socket || socket.destroyed) {
+          return;
+        }
         ctx.logger.warn(`Timeout de /identify para ${ctx.logger.format_user(user)}; desconectando.`);
         const kick_xml = build_room_action(
           user.username,
           user.roomID || roomID,
           '<font color="#FF6666">Tempo esgotado para /identify. Desconectando...</font><BR>'
         );
-        if (kick_xml) send(ctx, socket, kick_xml);
+        if (kick_xml) {
+          send(ctx, socket, kick_xml);
+        }
         socket.destroy();
       }, ctx.config.identify_timeout_ms);
-      if (user.identify_timer.unref) user.identify_timer.unref();
+      if (user.identify_timer.unref) {
+        user.identify_timer.unref();
+      }
     }
   };
 
@@ -223,7 +253,9 @@ function handle_room_enter(ctx, xml, socket) {
       send_welcome_messages();
     } else {
       user.motd_timer = setTimeout(send_welcome_messages, delay);
-      if (user.motd_timer.unref) user.motd_timer.unref();
+      if (user.motd_timer.unref) {
+        user.motd_timer.unref();
+      }
     }
   }
 
@@ -296,6 +328,15 @@ function interpret_command(ctx, action) {
   }
 
   if (action.command === 'recado') {
+    if (ctx.chat_history) {
+      ctx.chat_history.record_recado({
+        room_id: user.roomID,
+        sender: user.username,
+        target: action.target ? action.target.username : null,
+        text: action.data,
+        color: action.color,
+      });
+    }
     logger.info(`[${user.roomID}] Recado: ${logger.format_user(user)} para ${logger.format_user(action.target)}: ${action.data}`);
     return `/system/recado:${responses.recado(user, action.data, action.color)}`;
   }
@@ -397,11 +438,24 @@ function interpret_broadcast(ctx, action) {
 }
 
 function interpret_action(ctx, action) {
-  if (action.kind === 'command') return interpret_command(ctx, action);
-  if (action.kind === 'privmsg') return interpret_privmsg(ctx, action);
-  if (action.kind === 'broadcast') return interpret_broadcast(ctx, action);
+  if (action.kind === 'command') {
+    return interpret_command(ctx, action);
+  }
+  if (action.kind === 'privmsg') {
+    return interpret_privmsg(ctx, action);
+  }
+  if (action.kind === 'broadcast') {
+    return interpret_broadcast(ctx, action);
+  }
 
   if (action.kind === 'chat') {
+    if (ctx.chat_history) {
+      ctx.chat_history.record_chat({
+        room_id: action.user.roomID,
+        sender: action.user.username,
+        text: action.data,
+      });
+    }
     ctx.logger.info(`[${action.user.roomID}] Mensagem de ${ctx.logger.format_user(action.user)}: ${action.data}`);
     return responses.chat(action.user, action.data);
   }
@@ -455,7 +509,9 @@ function handle_room_action(ctx, xml, socket) {
       ctx.logger.info(`[${user.roomID}] Comando de ${ctx.logger.format_user(user)}: ${mask_sensitive_command(action.data)}`);
       for (const item of cmd_res.messages) {
         const cmd_xml = build_room_action(user.username, roomID, item.text);
-        if (!cmd_xml) continue;
+        if (!cmd_xml) {
+          continue;
+        }
         for (const target of item.targets) {
           send(ctx, target.socket, cmd_xml);
         }
@@ -496,13 +552,27 @@ function handle_heartbeat(ctx, socket) {
 
 function route_message(ctx, xml_root, socket) {
   try {
-    if ('policy-file-request' in xml_root) return ctx.policy_xml;
-    if ('System.Login' in xml_root) return handle_login(ctx, xml_root, socket);
-    if ('System.Logout' in xml_root) return handle_logout(ctx, xml_root, socket);
-    if ('System.Heartbeat' in xml_root) return handle_heartbeat(ctx, socket);
-    if ('Room.Enter' in xml_root) return handle_room_enter(ctx, xml_root, socket);
-    if ('Room.Exit' in xml_root) return handle_room_exit(ctx, xml_root, socket);
-    if ('Room.Action' in xml_root) return handle_room_action(ctx, xml_root, socket);
+    if ('policy-file-request' in xml_root) {
+      return ctx.policy_xml;
+    }
+    if ('System.Login' in xml_root) {
+      return handle_login(ctx, xml_root, socket);
+    }
+    if ('System.Logout' in xml_root) {
+      return handle_logout(ctx, xml_root, socket);
+    }
+    if ('System.Heartbeat' in xml_root) {
+      return handle_heartbeat(ctx, socket);
+    }
+    if ('Room.Enter' in xml_root) {
+      return handle_room_enter(ctx, xml_root, socket);
+    }
+    if ('Room.Exit' in xml_root) {
+      return handle_room_exit(ctx, xml_root, socket);
+    }
+    if ('Room.Action' in xml_root) {
+      return handle_room_action(ctx, xml_root, socket);
+    }
     return build_exception(0);
   } catch (err) {
     ctx.logger.error('Erro inesperado ao processar requisição:', err.message);

@@ -28,57 +28,71 @@ function create_stats_service({ accounts = null } = {}) {
   }
 
   function can_record_for(user_or_name) {
-    const username = typeof user_or_name === 'string' ? user_or_name : user_or_name && user_or_name.username;
-    if (!username) return { allowed: false, persistent: false, username: '' };
+    let username = '';
+    if (typeof user_or_name === 'string') {
+      username = user_or_name;
+    } else if (user_or_name && user_or_name.username) {
+      username = user_or_name.username;
+    }
+    if (!username) {
+      return { allowed: false, persistent: false, username: '' };
+    }
 
     const registered = accounts ? accounts.is_registered(username) : false;
     if (!registered) {
       return { allowed: true, persistent: false, username };
     }
 
-    const authenticated = typeof user_or_name === 'object' ? Boolean(user_or_name.authenticated) : true;
+    const authenticated = typeof user_or_name === 'object'
+      ? Boolean(user_or_name.authenticated)
+      : true;
     return { allowed: authenticated, persistent: true, username };
   }
 
   function apply_win(info) {
-    if (!info.allowed) return;
+    if (!info.allowed) {
+      return;
+    }
+    const update = (st) => {
+      st.wins += 1;
+      st.streak += 1;
+      if (st.streak > st.best_streak) {
+        st.best_streak = st.streak;
+      }
+    };
     if (info.persistent) {
-      accounts.update_stats(info.username, (st) => {
-        st.wins += 1;
-        st.streak += 1;
-        if (st.streak > st.best_streak) st.best_streak = st.streak;
-      });
+      accounts.update_stats(info.username, update);
     } else {
-      const rec = ensure_session(info.username);
-      rec.wins += 1;
-      rec.streak += 1;
-      if (rec.streak > rec.best_streak) rec.best_streak = rec.streak;
+      update(ensure_session(info.username));
     }
   }
 
   function apply_loss(info) {
-    if (!info.allowed) return;
+    if (!info.allowed) {
+      return;
+    }
+    const update = (st) => {
+      st.losses += 1;
+      st.streak = 0;
+    };
     if (info.persistent) {
-      accounts.update_stats(info.username, (st) => {
-        st.losses += 1;
-        st.streak = 0;
-      });
+      accounts.update_stats(info.username, update);
     } else {
-      const rec = ensure_session(info.username);
-      rec.losses += 1;
-      rec.streak = 0;
+      update(ensure_session(info.username));
     }
   }
 
   function apply_draw(info) {
-    if (!info.allowed) return;
+    if (!info.allowed) {
+      return;
+    }
+    const update = (st) => {
+      st.draws += 1;
+    };
     if (info.persistent) {
-      accounts.update_stats(info.username, (st) => {
-        st.draws += 1;
-      });
+      accounts.update_stats(info.username, update);
     } else {
-      const rec = ensure_session(info.username);
-      rec.draws += 1;
+      update(ensure_session(info.username));
     }
   }
 
@@ -103,7 +117,9 @@ function create_stats_service({ accounts = null } = {}) {
   }
 
   function consume_session_stats(username) {
-    if (!username) return null;
+    if (!username) {
+      return null;
+    }
     const key = username.toLowerCase();
     const rec = session_entries.get(key) || null;
     session_entries.delete(key);
@@ -111,7 +127,9 @@ function create_stats_service({ accounts = null } = {}) {
   }
 
   function remove_player(username) {
-    if (!username) return;
+    if (!username) {
+      return;
+    }
     session_entries.delete(username.toLowerCase());
   }
 
@@ -135,7 +153,9 @@ function create_stats_service({ accounts = null } = {}) {
   }
 
   function get_player(username) {
-    if (!username) return null;
+    if (!username) {
+      return null;
+    }
     if (accounts && accounts.is_registered(username)) {
       return enrich(accounts.get_stats(username), username, true);
     }
