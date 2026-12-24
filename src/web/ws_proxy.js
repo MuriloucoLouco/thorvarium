@@ -39,7 +39,20 @@ function get_client_ip(req, trust_proxy) {
   return req.socket.remoteAddress || 'unknown';
 }
 
-function is_origin_allowed(req, allowed_origins) {
+function get_expected_protocol(req, trust_proxy) {
+  if (trust_proxy) {
+    const xfp = req.headers['x-forwarded-proto'];
+    if (typeof xfp === 'string' && xfp.trim().length > 0) {
+      const first = xfp.split(',')[0].trim().toLowerCase();
+      if (first === 'http' || first === 'https') {
+        return `${first}:`;
+      }
+    }
+  }
+  return req.socket && req.socket.encrypted ? 'https:' : 'http:';
+}
+
+function is_origin_allowed(req, allowed_origins, trust_proxy = false) {
   const origin = req.headers.origin;
   if (!origin) {
     return true;
@@ -53,7 +66,8 @@ function is_origin_allowed(req, allowed_origins) {
   }
   try {
     const parsed = new URL(origin);
-    return parsed.host === host;
+    const expected_protocol = get_expected_protocol(req, trust_proxy);
+    return parsed.protocol === expected_protocol && parsed.host === host;
   } catch (_) {
     return false;
   }
@@ -81,6 +95,7 @@ function create_ws_proxy({
   game_port,
   max_connections_per_ip = 10,
   max_frame_bytes = 128 * 1024,
+  ping_interval_ms = 25000,
   trust_proxy = false,
   allowed_origins = null,
   banned_ips = [],
@@ -113,7 +128,7 @@ function create_ws_proxy({
       return;
     }
 
-    if (!is_origin_allowed(req, allowed_origins)) {
+    if (!is_origin_allowed(req, allowed_origins, trust_proxy)) {
       logger.warn(`Origin bloqueada no WS proxy: ${req.headers.origin}`);
       reject_upgrade(ws_socket, '403 Forbidden');
       return;
@@ -147,11 +162,16 @@ function create_ws_proxy({
     active_sockets.add(tcp_socket);
 
     let closed = false;
+    let ping_timer = null;
     function cleanup() {
       if (closed) {
         return;
       }
       closed = true;
+      if (ping_timer) {
+        clearInterval(ping_timer);
+        ping_timer = null;
+      }
       release_ip(ip);
       active_sockets.delete(ws_socket);
       active_sockets.delete(tcp_socket);
@@ -160,6 +180,19 @@ function create_ws_proxy({
       }
       if (!tcp_socket.destroyed) {
         tcp_socket.destroy();
+      }
+    }
+
+    if (ping_interval_ms > 0) {
+      ping_timer = setInterval(() => {
+        if (closed || ws_socket.destroyed || !ws_socket.writable) {
+          cleanup();
+          return;
+        }
+        ws_socket.write(build_ws_frame(0x09, Buffer.alloc(0)));
+      }, ping_interval_ms);
+      if (typeof ping_timer.unref === 'function') {
+        ping_timer.unref();
       }
     }
 

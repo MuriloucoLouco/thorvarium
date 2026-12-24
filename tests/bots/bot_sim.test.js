@@ -128,15 +128,19 @@ describe('bot/battle_sim: física, dano e condição de vitória', () => {
     );
 
     for (const s of sim.ships.values()) {
-      assert.ok(s.x >= ARENA.min_x && s.x <= ARENA.max_x);
-      assert.ok(s.y >= ARENA.min_y && s.y <= ARENA.max_y);
+      // Twips truncation em 49 passos pode deslocar até ~1.5 px nas bordas (fiel ao Ruffle)
+      assert.ok(s.x >= ARENA.min_x - 2 && s.x <= ARENA.max_x + 2);
+      assert.ok(s.y >= ARENA.min_y - 2 && s.y <= ARENA.max_y + 2);
     }
   });
 
   it('bloqueia torpedos em asteroides conforme tag#1042 do thorvarium2.swf', () => {
     const scenario = {
       cenario: 1,
-      asteroids: [{ x: 260 - ARENA.cx0, y: 200 - ARENA.cy0, frame: 1 }],
+      asteroids: [
+        { x: 50, y: 400, frame: 1 }, // ast0 (ignorado no SWF)
+        { x: 220, y: 160, frame: 1 }, // ast1 bloqueando entre (150,200) e (370,200)
+      ],
       black_hole: null,
     };
     const t1 = {

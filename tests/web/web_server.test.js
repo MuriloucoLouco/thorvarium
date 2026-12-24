@@ -63,6 +63,11 @@ describe('web: servidor HTTP simples + proxy WebSocket para Ruffle', () => {
       const index = await http_get(addr.port, '/');
       assert.equal(index.status, 200);
       assert.match(index.headers['content-type'], /text\/html/);
+      assert.equal(index.headers['x-content-type-options'], 'nosniff');
+      assert.equal(index.headers['x-frame-options'], 'DENY');
+      assert.equal(index.headers['referrer-policy'], 'no-referrer');
+      assert.match(index.headers['content-security-policy'], /script-src[^;]*https:\/\/unpkg\.com/);
+      assert.match(index.headers['content-security-policy'], /connect-src[^;]*https:\/\/unpkg\.com/);
       assert.match(index.body.toString('utf8'), /thorvarium2\.swf/);
       assert.match(index.body.toString('utf8'), /\/ruffle\/ruffle\.js/);
       assert.match(index.body.toString('utf8'), /socketProxy/);
@@ -79,6 +84,10 @@ describe('web: servidor HTTP simples + proxy WebSocket para Ruffle', () => {
 
       const health = await http_get(addr.port, '/health');
       assert.equal(health.status, 200);
+      assert.equal(health.headers['x-content-type-options'], 'nosniff');
+      assert.equal(health.headers['x-frame-options'], 'DENY');
+      assert.equal(health.headers['referrer-policy'], 'no-referrer');
+      assert.ok(health.headers['content-security-policy']);
       assert.equal(JSON.parse(health.body.toString('utf8')).ok, true);
 
       const trav = await http_get(addr.port, '/swf/../../package.json');
@@ -177,6 +186,76 @@ describe('web: servidor HTTP simples + proxy WebSocket para Ruffle', () => {
       assert.equal(status_line, 'HTTP/1.1 403 Forbidden');
     } finally {
       await web.stop();
+    }
+  });
+
+  it('valida esquema (http vs https) no Origin do /ws respeitando trust_proxy', async () => {
+    const game = create_server({ host: '127.0.0.1', port: 0, silent: true });
+    const game_addr = await game.start();
+    const web_direct = create_web_server({
+      host: '127.0.0.1',
+      port: 0,
+      game_host: '127.0.0.1',
+      game_port: game_addr.port,
+      trust_proxy: false,
+      silent: true,
+    });
+    const web_proxy = create_web_server({
+      host: '127.0.0.1',
+      port: 0,
+      game_host: '127.0.0.1',
+      game_port: game_addr.port,
+      trust_proxy: true,
+      silent: true,
+    });
+    const direct_addr = await web_direct.start();
+    const proxy_addr = await web_proxy.start();
+
+    const try_upgrade = (port, headers_extra) => new Promise((resolve, reject) => {
+      const sock = net.createConnection({ host: '127.0.0.1', port });
+      sock.on('connect', () => {
+        sock.write(
+          'GET /ws HTTP/1.1\r\n' +
+          `Host: 127.0.0.1:${port}\r\n` +
+          headers_extra +
+          'Upgrade: websocket\r\n' +
+          'Connection: Upgrade\r\n' +
+          `Sec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}\r\n` +
+          'Sec-WebSocket-Version: 13\r\n\r\n'
+        );
+      });
+      sock.on('data', (chunk) => {
+        resolve(chunk.toString('utf8').split('\r\n')[0]);
+        sock.destroy();
+      });
+      sock.on('error', reject);
+    });
+
+    try {
+      // HTTP direto rejeita Origin https://
+      assert.equal(
+        await try_upgrade(direct_addr.port, `Origin: https://127.0.0.1:${direct_addr.port}\r\n`),
+        'HTTP/1.1 403 Forbidden'
+      );
+      // HTTP direto aceita Origin http://
+      assert.equal(
+        await try_upgrade(direct_addr.port, `Origin: http://127.0.0.1:${direct_addr.port}\r\n`),
+        'HTTP/1.1 101 Switching Protocols'
+      );
+      // trust_proxy + X-Forwarded-Proto: https rejeita Origin http://
+      assert.equal(
+        await try_upgrade(proxy_addr.port, `Origin: http://127.0.0.1:${proxy_addr.port}\r\nX-Forwarded-Proto: https\r\n`),
+        'HTTP/1.1 403 Forbidden'
+      );
+      // trust_proxy + X-Forwarded-Proto: https aceita Origin https://
+      assert.equal(
+        await try_upgrade(proxy_addr.port, `Origin: https://127.0.0.1:${proxy_addr.port}\r\nX-Forwarded-Proto: https\r\n`),
+        'HTTP/1.1 101 Switching Protocols'
+      );
+    } finally {
+      await web_direct.stop();
+      await web_proxy.stop();
+      await game.stop();
     }
   });
 

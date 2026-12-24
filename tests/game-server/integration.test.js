@@ -112,6 +112,7 @@ describe('Integração TCP do servidor Thorvarium', () => {
       max_connections_per_ip: 5,
       trusted_proxy_ips: [],
       motd_enabled: false,
+      authoritative_battle: false,
       max_packet_bytes: 1024,
       chat_rate_limit_max: 3,
       chat_rate_limit_window_ms: 5000,
@@ -169,11 +170,11 @@ describe('Integração TCP do servidor Thorvarium', () => {
     assert.match(await c1.next_message(), /reasonID="size"/);
 
     // Login válido
-    c1.send(`<System.Login msgID="3"><Username>${encode_text('Murilo')}</Username></System.Login>`);
+    c1.send(`<System.Login msgID="3"><Username>${encode_text('Piloto')}</Username></System.Login>`);
     assert.match(await c1.next_message(), /<Accepted msgID="3">/);
 
     // Duplicata mudando maiúsculas/minúsculas
-    c2.send(`<System.Login msgID="1"><Username>${encode_text('mUrIlO')}</Username></System.Login>`);
+    c2.send(`<System.Login msgID="1"><Username>${encode_text('pIlOtO')}</Username></System.Login>`);
     assert.match(await c2.next_message(), /reasonID="username"/);
   });
 

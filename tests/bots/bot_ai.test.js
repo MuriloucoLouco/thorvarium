@@ -67,7 +67,10 @@ describe('bot/ai: níveis de dificuldade e invariantes', () => {
     const rng = make_rng(777);
     const scenario = {
       cenario: 1,
-      asteroids: [{ x: 260 - ARENA.cx0, y: 200 - ARENA.cy0, frame: 1 }],
+      asteroids: [
+        { x: 50, y: 400, frame: 1 }, // ast0 (ignorado no SWF)
+        { x: 220, y: 160, frame: 1 }, // ast1 bloqueando entre (150,200) e (370,200)
+      ],
       black_hole: null,
     };
     const t1 = {

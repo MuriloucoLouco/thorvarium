@@ -4,7 +4,9 @@ const zlib = require('node:zlib');
 
 const TAG_END = 0;
 const TAG_DO_ACTION = 12;
+const TAG_PLACE_OBJECT2 = 26;
 const TAG_DEFINE_BUTTON2 = 34;
+const TAG_DEFINE_SPRITE = 39;
 const TAG_FILE_ATTRIBUTES = 69;
 
 const ACTION_END = 0x00;
@@ -360,7 +362,7 @@ const LOCAL_HTML_NEWLINE_FIXES = new Map([
   ['</font>.</font>\n', '</font>.</font><BR>'],
   ['</font> aguardando o inicio da partida...</font>\n', '</font> aguardando o inicio da partida...</font><BR>'],
   ['"><u>N\xc3O</u></a> para recusar.</font>\n', '"><u>N\xc3O</u></a> para recusar.</font><BR>'],
-  ['<font color="#ff0000" size="12">Erro: O servidor caiu.</font>\nClique <a href="', '<font color="#ff0000" size="12">Erro: O servidor caiu.</font><BR>Clique <a href="'],
+  ['<font color="#ff0000" size="12">Erro: O servidor caiu.</font>\nClique <a href="', '<font color="#ff0000" size="12">Erro: Conex\xe3o perdida com o servidor.</font><BR>Clique <a href="'],
 ]);
 
 function mac_roman_to_latin1(str) {
@@ -522,6 +524,331 @@ function apply_chatbox_preserve_fix(tags) {
   return false;
 }
 
+// Sub-opção 2 (determinismo de torpedos): remove qualquer torpedo cujo `bola._y`
+// ultrapasse 790 px (diagonal completa da arena 620x470 é ~778 px), evitando vazamento
+// de projéteis durante o tempo de pensamento entre turnos sem alterar o alcance real.
+function apply_torpedo_cleanup_fix(tags, swf_version) {
+  const flag_size = swf_version >= 6 ? 4 : 2;
+  let patched_any = false;
+
+  for (let tag_index = 0; tag_index < tags.length; tag_index += 1) {
+    const tag = tags[tag_index];
+    if (tag.code !== TAG_DEFINE_SPRITE || tag.data.length < 6) continue;
+
+    // Percorre subtags do DefineSprite procurando PlaceObject2 com ClipActions contendo VTORPEDO + removeMovieClip
+    const sprite_hdr = tag.data.subarray(0, 4);
+    const subtags = [];
+    let pos = 4;
+    let sprite_changed = false;
+
+    while (pos + 2 <= tag.data.length) {
+      const h = tag.data.readUInt16LE(pos);
+      pos += 2;
+      const code = h >> 6;
+      let len = h & 0x3f;
+      let long_hdr = false;
+      if (len === 0x3f) {
+        len = tag.data.readUInt32LE(pos);
+        pos += 4;
+        long_hdr = true;
+      }
+      const data = tag.data.subarray(pos, pos + len);
+      pos += len;
+
+      if (code === TAG_PLACE_OBJECT2 && data.length > 10 && (data[0] & 0x80) !== 0) {
+        // Localiza o ConstantPool do ClipAction dentro do PlaceObject2
+        const pool_off = data.indexOf(Buffer.from([ACTION_CONSTANT_POOL]));
+        if (pool_off >= 4 + flag_size * 2 && pool_off + 3 <= data.length) {
+          const pool_len = data.readUInt16LE(pool_off + 1);
+          const pool_end = pool_off + 3 + pool_len;
+          if (pool_end <= data.length) {
+            const pool = parse_pool(data.subarray(pool_off + 3, pool_end));
+            const idx_parent = pool.indexOf('_parent');
+            const idx_bola = pool.indexOf('bola');
+            const idx_y = pool.indexOf('_y');
+            const idx_remove = pool.indexOf('removeMovieClip');
+
+            if (
+              pool.includes('VTORPEDO') &&
+              idx_parent !== -1 && idx_bola !== -1 && idx_y !== -1 && idx_remove !== -1 &&
+              idx_parent <= 0xff && idx_bola <= 0xff && idx_y <= 0xff && idx_remove <= 0xff
+            ) {
+              // O campo actionSize (uint32) fica 4 bytes antes do pool_off
+              const action_size_off = pool_off - 4;
+              const orig_action_size = data.readUInt32LE(action_size_off);
+              const action_end = pool_off + orig_action_size;
+              if (action_end <= data.length && data[action_end - 1] === ACTION_END) {
+                // Verifica idempotência: se 790 (0x16 0x03 0x00 0x00) já foi injetado
+                const marker = Buffer.from([0x96, 0x05, 0x00, 0x07, 0x16, 0x03, 0x00, 0x00]);
+                if (!data.subarray(pool_off, action_end).includes(marker)) {
+                  // Bytecode: if (790 < _parent.bola._y) { _parent.removeMovieClip(); }
+                  const body = Buffer.from([
+                    0x96, 0x05, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, // Push 0 (numArgs)
+                    0x96, 0x02, 0x00, 0x08, idx_parent,             // Push "_parent"
+                    0x1c,                                           // GetVariable
+                    0x96, 0x02, 0x00, 0x08, idx_remove,             // Push "removeMovieClip"
+                    0x52,                                           // CallMethod
+                    0x17,                                           // Pop
+                  ]);
+                  const check = Buffer.concat([
+                    marker,                                         // Push 790
+                    Buffer.from([
+                      0x96, 0x02, 0x00, 0x08, idx_parent, 0x1c,     // _parent
+                      0x96, 0x02, 0x00, 0x08, idx_bola, 0x4e,       // .bola
+                      0x96, 0x02, 0x00, 0x08, idx_y, 0x4e,          // ._y
+                      0x48,                                         // Less2 (790 < _parent.bola._y)
+                      0x12,                                         // Not
+                      0x9d, 0x02, 0x00, body.length & 0xff, (body.length >> 8) & 0xff, // If skip body
+                    ]),
+                    body,
+                  ]);
+
+                  const new_data = Buffer.concat([
+                    data.subarray(0, action_end - 1),
+                    check,
+                    Buffer.from([ACTION_END]),
+                    data.subarray(action_end),
+                  ]);
+                  new_data.writeUInt32LE(orig_action_size + check.length, action_size_off);
+                  subtags.push({ code, data: new_data, long_hdr: true });
+                  sprite_changed = true;
+                  patched_any = true;
+                  if (code === TAG_END) break;
+                  continue;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      subtags.push({ code, data, long_hdr });
+      if (code === TAG_END) break;
+    }
+
+    if (sprite_changed) {
+      const encoded_subs = subtags.map((st) => {
+        if (st.long_hdr || st.data.length >= 0x3f) {
+          const hdr = Buffer.allocUnsafe(6);
+          hdr.writeUInt16LE((st.code << 6) | 0x3f, 0);
+          hdr.writeUInt32LE(st.data.length, 2);
+          return Buffer.concat([hdr, st.data]);
+        }
+        const hdr = Buffer.allocUnsafe(2);
+        hdr.writeUInt16LE((st.code << 6) | st.data.length, 0);
+        return Buffer.concat([hdr, st.data]);
+      });
+      const new_sprite_data = Buffer.concat([sprite_hdr, ...encoded_subs]);
+      tags[tag_index] = {
+        code: TAG_DEFINE_SPRITE,
+        data: new_sprite_data,
+        long_header: true,
+      };
+    }
+  }
+
+  return patched_any;
+}
+
+// Corrige bug do timer (Sprite de contagem regressiva em 1.2/1.3/2):
+// o SWF original testa `parseInt(displayminutos) <= 0 && parseInt(displaysegundos) <= 0`.
+// Quando a aba fica em segundo plano (ex.: celular) e `displayminutos` cai para -1
+// enquanto `sec` ainda está entre 1 e 59, a condição falha e o tempo fica negativo.
+// Troca a condição por `displayminutos * 60 + sec <= 0` (mantendo o offset do If inicial).
+function apply_timer_underflow_fix(tags) {
+  let patched_any = false;
+
+  for (let tag_index = 0; tag_index < tags.length; tag_index += 1) {
+    const tag = tags[tag_index];
+    if (tag.code !== TAG_DEFINE_SPRITE || tag.data.length < 6) continue;
+
+    const sprite_hdr = tag.data.subarray(0, 4);
+    const subtags = [];
+    let pos = 4;
+    let sprite_changed = false;
+
+    while (pos + 2 <= tag.data.length) {
+      const h = tag.data.readUInt16LE(pos);
+      pos += 2;
+      const code = h >> 6;
+      let len = h & 0x3f;
+      let long_hdr = false;
+      if (len === 0x3f) {
+        len = tag.data.readUInt32LE(pos);
+        pos += 4;
+        long_hdr = true;
+      }
+      const data = tag.data.subarray(pos, pos + len);
+      pos += len;
+
+      if (code === TAG_DO_ACTION && data.length > 200 && data[0] === ACTION_CONSTANT_POOL) {
+        const pool_len = data.readUInt16LE(1);
+        const pool_end = 3 + pool_len;
+        if (pool_end <= data.length) {
+          const pool = parse_pool(data.subarray(3, pool_end));
+          const idx_min = pool.indexOf('displayminutos');
+          const idx_sec = pool.indexOf('sec');
+          const idx_sstr = pool.indexOf('displaysegundos');
+          const idx_parse = pool.indexOf('parseInt');
+          if (
+            pool.includes('MINUTOSESCOLHA') &&
+            pool.includes('SEGUNDOSESCOLHA') &&
+            idx_min !== -1 && idx_sec !== -1 && idx_sstr !== -1 && idx_parse !== -1 &&
+            idx_min <= 0xff && idx_sec <= 0xff && idx_sstr <= 0xff && idx_parse <= 0xff
+          ) {
+            const zero_double = Buffer.from([0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+            const one_i32 = Buffer.from([0x07, 0x01, 0x00, 0x00, 0x00]);
+            const orig_cond = Buffer.concat([
+              Buffer.from([ACTION_PUSH, 0x0b, 0x00]), zero_double, Buffer.from([0x08, idx_min]),
+              Buffer.from([ACTION_GET_VARIABLE]),
+              Buffer.from([ACTION_PUSH, 0x07, 0x00]), one_i32, Buffer.from([0x08, idx_parse]),
+              Buffer.from([0x3d, 0x48, 0x12, 0x4c, 0x12, 0x9d, 0x02, 0x00, 0x1d, 0x00, 0x17]),
+              Buffer.from([ACTION_PUSH, 0x0b, 0x00]), zero_double, Buffer.from([0x08, idx_sstr]),
+              Buffer.from([ACTION_GET_VARIABLE]),
+              Buffer.from([ACTION_PUSH, 0x07, 0x00]), one_i32, Buffer.from([0x08, idx_parse]),
+              Buffer.from([0x3d, 0x48, 0x12]),
+            ]);
+
+            const match_pos = data.indexOf(orig_cond, pool_end);
+            if (match_pos !== -1) {
+              // Substitui por: !(0 < displayminutos * 60 + sec)  ===  (displayminutos * 60 + sec <= 0)
+              const new_cond = Buffer.concat([
+                Buffer.from([ACTION_PUSH, 0x05, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00]), // Push 0
+                Buffer.from([ACTION_PUSH, 0x02, 0x00, 0x08, idx_min, ACTION_GET_VARIABLE]), // displayminutos
+                Buffer.from([ACTION_PUSH, 0x05, 0x00, 0x07, 0x3c, 0x00, 0x00, 0x00]), // Push 60
+                Buffer.from([0x0c]), // Multiply
+                Buffer.from([ACTION_PUSH, 0x02, 0x00, 0x08, idx_sec, ACTION_GET_VARIABLE]), // sec
+                Buffer.from([0x47]), // Add2
+                Buffer.from([0x48]), // Less2 (0 < total_sec)
+                Buffer.from([0x12]), // Not (total_sec <= 0)
+              ]);
+
+              const delta = new_cond.length - orig_cond.length;
+              const new_data = Buffer.concat([
+                data.subarray(0, match_pos),
+                new_cond,
+                data.subarray(match_pos + orig_cond.length),
+              ]);
+
+              // Ajusta o offset do `If` externo (`if (!timerdesligado)`) que pula até o fim do script
+              const outer_if_pattern = Buffer.from([0x12, 0x12, 0x9d, 0x02, 0x00]);
+              const outer_if_pos = new_data.indexOf(outer_if_pattern, pool_end);
+              if (outer_if_pos !== -1 && outer_if_pos + 7 <= match_pos) {
+                const old_skip = new_data.readInt16LE(outer_if_pos + 5);
+                new_data.writeInt16LE(old_skip + delta, outer_if_pos + 5);
+              }
+
+              subtags.push({ code, data: new_data, long_hdr: new_data.length >= 0x3f });
+              sprite_changed = true;
+              patched_any = true;
+              if (code === TAG_END) break;
+              continue;
+            }
+          }
+        }
+      }
+
+      subtags.push({ code, data, long_hdr });
+      if (code === TAG_END) break;
+    }
+
+    if (sprite_changed) {
+      const encoded_subs = subtags.map((st) => {
+        if (st.long_hdr || st.data.length >= 0x3f) {
+          const hdr = Buffer.allocUnsafe(6);
+          hdr.writeUInt16LE((st.code << 6) | 0x3f, 0);
+          hdr.writeUInt32LE(st.data.length, 2);
+          return Buffer.concat([hdr, st.data]);
+        }
+        const hdr = Buffer.allocUnsafe(2);
+        hdr.writeUInt16LE((st.code << 6) | st.data.length, 0);
+        return Buffer.concat([hdr, st.data]);
+      });
+      const new_sprite_data = Buffer.concat([sprite_hdr, ...encoded_subs]);
+      tags[tag_index] = {
+        code: TAG_DEFINE_SPRITE,
+        data: new_sprite_data,
+        long_header: true,
+      };
+    }
+  }
+
+  return patched_any;
+}
+
+// Corrige seleção de armas em dispositivos touch (sem `rollOver` / hover):
+// Nos botões de arma (1.2/1.3: 6 botões; 2: 8 botões), o SWF original faz:
+//   on (rollOver) { display.gotoAndStop("e" + _parent.equipe + "r" + _parent.raca + "-aX"); }
+//   on (release)  { display.nextFrame(); gotoAndStop("aX"); }
+// No celular não há hover, então `display` permanece em `-a0` (frame 1) e
+// `display.nextFrame()` cai em `-aX` sem nunca atingir o frame seguinte que chama
+// `_parent.escolheuArma()`. Prepende a ação de `rollOver` dentro de `on (release)`.
+function apply_mobile_weapon_select_fix(tags) {
+  let any_changed = false;
+
+  for (let tag_index = 0; tag_index < tags.length; tag_index += 1) {
+    const tag = tags[tag_index];
+    if (tag.code !== TAG_DEFINE_BUTTON2 || tag.data.length < 5) continue;
+    if (
+      !tag.data.includes(Buffer.from('display')) ||
+      !tag.data.includes(Buffer.from('nextFrame')) ||
+      !tag.data.includes(Buffer.from('equipe')) ||
+      !tag.data.includes(Buffer.from('-a'))
+    ) {
+      continue;
+    }
+
+    const action_offset = tag.data.readUInt16LE(3);
+    if (action_offset === 0) continue;
+
+    let pos = 3 + action_offset;
+    const prefix = tag.data.subarray(0, pos);
+    const blocks = [];
+
+    while (pos + 4 <= tag.data.length) {
+      const cond_action_size = tag.data.readUInt16LE(pos);
+      const cond_flags = tag.data.readUInt16LE(pos + 2);
+      const cond_end = cond_action_size === 0 ? tag.data.length : pos + cond_action_size;
+      if (cond_end > tag.data.length) break;
+      blocks.push({
+        cond_action_size,
+        cond_flags,
+        actions: Buffer.from(tag.data.subarray(pos + 4, cond_end)),
+      });
+      if (cond_action_size === 0) break;
+      pos = cond_end;
+    }
+
+    const rollover = blocks.find((b) => b.cond_flags === 0x01);
+    const release = blocks.find((b) => b.cond_flags === 0x08);
+    if (!rollover || !release) continue;
+    if (rollover.actions.length < 2 || rollover.actions[rollover.actions.length - 1] !== ACTION_END) continue;
+    // Idempotência: se `on (release)` já inclui `gotoAndStop`, já foi patcheado
+    if (release.actions.includes(Buffer.from('gotoAndStop'))) continue;
+
+    const rollover_body = rollover.actions.subarray(0, rollover.actions.length - 1);
+    release.actions = Buffer.concat([rollover_body, release.actions]);
+
+    const rebuilt = blocks.map((b, idx) => {
+      const is_last = idx === blocks.length - 1;
+      const hdr = Buffer.allocUnsafe(4);
+      hdr.writeUInt16LE(is_last ? 0 : 4 + b.actions.length, 0);
+      hdr.writeUInt16LE(b.cond_flags, 2);
+      return Buffer.concat([hdr, b.actions]);
+    });
+
+    const new_data = Buffer.concat([prefix, ...rebuilt]);
+    tags[tag_index] = {
+      code: TAG_DEFINE_BUTTON2,
+      data: new_data,
+      long_header: new_data.length >= 0x3f,
+    };
+    any_changed = true;
+  }
+
+  return any_changed;
+}
+
 function patch_swf(buffer, { host, port } = {}) {
   if (typeof host !== 'string' || host.length === 0 || host.includes('\0')) {
     throw new Error('Host inválido.');
@@ -556,6 +883,9 @@ function patch_swf(buffer, { host, port } = {}) {
   apply_text_fixes(swf.tags);
   apply_recado_newline_fix(swf.tags);
   apply_chatbox_preserve_fix(swf.tags);
+  apply_torpedo_cleanup_fix(swf.tags, swf.version);
+  apply_timer_underflow_fix(swf.tags);
+  apply_mobile_weapon_select_fix(swf.tags);
 
   // Garante FileAttributes com UseNetwork = 1 para o Flash Player permitir rede local
   const attr_idx = swf.tags.findIndex((t) => t.code === TAG_FILE_ATTRIBUTES);
@@ -581,4 +911,4 @@ function patch_swf(buffer, { host, port } = {}) {
   };
 }
 
-module.exports = { patch_swf };
+module.exports = { patch_swf, parse_swf, serialize_swf };

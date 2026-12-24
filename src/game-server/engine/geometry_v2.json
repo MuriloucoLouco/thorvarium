@@ -1,0 +1,90 @@
+{
+  "source": "swf/original/thorvarium2.swf",
+  "arena": {
+    "cx0": 41,
+    "cy0": 43,
+    "width": 620,
+    "height": 470
+  },
+  "constants": {
+    "NNAVES": 6,
+    "TEQUIPE": 3,
+    "UNIDADEESPACO": 30,
+    "UNIDADEENERGIA": 100,
+    "VTORPEDO": 10,
+    "DANOTORPEDO": 300,
+    "DANOGRANADA": 200,
+    "DANOASTEROIDE": 20,
+    "DANOLASER": 20,
+    "DANOAUTODESTRUCT": 800,
+    "STEPS": 50
+  },
+  "ship": {
+    "nave_offset": { "tx": -0.6, "ty": -5.75 },
+    "centro_bounds": { "xmin": -8.85, "xmax": 8.85, "ymin": -8.85, "ymax": 8.85 },
+    "models": {
+      "1": { "centro_ty": 1.25, "bounds": { "xmin": -13.2, "xmax": 13.25, "ymin": -12.8, "ymax": 12.75 } },
+      "2": { "centro_ty": 1.25, "bounds": { "xmin": -14.1, "xmax": 14.15, "ymin": -12.05, "ymax": 12.0 } },
+      "3": { "centro_ty": 0, "bounds": { "xmin": -12.55, "xmax": 12.6, "ymin": -14.65, "ymax": 14.6 } },
+      "4": { "centro_ty": 0, "bounds": { "xmin": -11.95, "xmax": 11.95, "ymin": -13.25, "ymax": 13.3 } },
+      "5": { "centro_ty": 1.25, "bounds": { "xmin": -14.0, "xmax": 14.0, "ymin": -14.8, "ymax": 14.8 } }
+    }
+  },
+  "torpedo": {
+    "bola_bounds": { "xmin": -7.15, "xmax": 7.15, "ymin": -7.15, "ymax": 7.15 },
+    "triple_scale": 0.8
+  },
+  "laser": {
+    "gambi_bounds": { "xmin": -1, "xmax": 1, "ymin": -1, "ymax": 1 },
+    "gambi_ty": [
+      29, 63.8, 98.6, 133.4, 168.2, 203, 237.8, 272.6, 307.4, 342.2,
+      377, 411.8, 446.6, 481.4, 516.2, 551, 593.05, 626.65, 660.25,
+      693.85, 727.45, 761.05, 794.65
+    ]
+  },
+  "granada": {
+    "flight_bounds": { "xmin": -3.05, "xmax": 3.05, "ymin": -3.05, "ymax": 3.05 },
+    "explosion_shape_bounds": { "xmin": -24.8, "xmax": 24.65, "ymin": -24.65, "ymax": 24.75 },
+    "explosion_scales": [
+      0.1999969482421875,
+      0.5099945068359375,
+      0.8199920654296875,
+      1.1299896240234375,
+      1.4399871826171875,
+      1.3520050048828125,
+      1.264007568359375,
+      1.1760101318359375,
+      1.0880126953125,
+      1.0,
+      0.1999969482421875
+    ]
+  },
+  "autodestruct": {
+    "hit_frame": 6,
+    "total_frames": 10,
+    "bounds_f6": { "xmin": -48.5, "xmax": 48.5, "ymin": -48.5, "ymax": 48.5 }
+  },
+  "emp": {
+    "hit_frame": 2,
+    "total_frames": 11,
+    "bounds_f2": { "xmin": -50.5, "xmax": 69.65, "ymin": -61.2, "ymax": 58.95 }
+  },
+  "asteroids": {
+    "base_shape_bounds": { "xmin": 0, "xmax": 95.5, "ymin": 0, "ymax": 71.6 },
+    "frames": {
+      "1": { "scaleX": 1.0, "scaleY": 1.0, "tx": 16.05, "ty": 17.1 },
+      "2": { "scaleX": 0.583251953125, "scaleY": 0.66619873046875, "tx": 0.15, "ty": 5.15 },
+      "3": { "scaleX": 0.583251953125, "scaleY": 0.7513275146484375, "tx": 9.05, "ty": 8.5 },
+      "4": { "scaleX": 0.4024810791015625, "scaleY": 0.5569000244140625, "tx": 2.95, "ty": 1.25 },
+      "5": { "scaleX": 0.7352447509765625, "scaleY": 0.673187255859375, "tx": 3.45, "ty": 4.05 }
+    }
+  },
+  "black_hole": {
+    "hit_mc_bounds": {
+      "xmin": 4.0002593994140625,
+      "xmax": 64.00001525878906,
+      "ymin": 4.0002593994140625,
+      "ymax": 64.00018310546875
+    }
+  }
+}

@@ -341,12 +341,12 @@ describe('storage: configuração, carregamento sob demanda e adapters', () => {
 
     try {
       await a.connect();
-      a.send(`<System.Login msgID="1"><Username>${encode_text('Murilo')}</Username></System.Login>`);
+      a.send(`<System.Login msgID="1"><Username>${encode_text('Piloto')}</Username></System.Login>`);
       const id_a = extract_ticket(await a.next_message());
       a.send(`<Room.Enter msgID="2" roomID="Thorvarium2" clientID="${id_a}"/>`);
       await a.next_message();
 
-      const msg = '<font size="12" color="#ffffff">[Murilo]</font><font color="#cccccc"> teste historico</font>\n';
+      const msg = '<font size="12" color="#ffffff">[Piloto]</font><font color="#cccccc"> teste historico</font>\n';
       a.send(`<Room.Action roomID="Thorvarium2" clientID="${id_a}"><Chat>${encode_text(msg)}</Chat></Room.Action>`);
       await a.next_message();
 
@@ -356,7 +356,7 @@ describe('storage: configuração, carregamento sob demanda e adapters', () => {
       assert.equal(files.length, 1);
       const line = JSON.parse(fs.readFileSync(path.join(tmp, 'chat', files[0]), 'utf8').trim());
       assert.equal(line.kind, 'chat');
-      assert.equal(line.sender, 'Murilo');
+      assert.equal(line.sender, 'Piloto');
       assert.equal(line.text, 'teste historico');
     } finally {
       a.close();

@@ -11,12 +11,12 @@ describe('store: gerenciamento de memória O(1) e ciclo de vida', () => {
     const s2 = { id: 2 };
     const s3 = { id: 3 };
 
-    const r1 = store.create_user('Murilo', s1);
+    const r1 = store.create_user('Piloto', s1);
     assert.ok(r1.user);
     assert.equal(store.get_user_by_socket(s1), r1.user);
-    assert.equal(store.get_user_by_username('MURILO'), r1.user);
+    assert.equal(store.get_user_by_username('PILOTO'), r1.user);
 
-    const dup = store.create_user('murilo', s2);
+    const dup = store.create_user('piloto', s2);
     assert.equal(dup.error, 'username');
 
     const r2 = store.create_user('Outro', s2);

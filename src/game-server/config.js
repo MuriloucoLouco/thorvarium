@@ -99,6 +99,12 @@ function load_config(env = process.env) {
     motd_enabled: parse_bool(env.MOTD_ENABLED, true),
     motd_delay_ms,
     motd_text: env.MOTD_TEXT || '',
+    authoritative_battle: parse_bool(env.AUTHORITATIVE_BATTLE, true),
+    authoritative_mode: (() => {
+      const m = String(env.AUTHORITATIVE_MODE || 'balanced').trim().toLowerCase();
+      if (m === 'strict' || m === 'audit' || m === 'balanced') return m;
+      return 'balanced';
+    })(),
     storage_config: load_storage_config(env),
   });
 }

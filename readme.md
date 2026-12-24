@@ -45,6 +45,8 @@ npm run all -- --no-bots
 
 Depois de subir o servidor do jogo e o servidor web, abra **http://127.0.0.1:8080** no navegador para jogar **Thorvarium 2**.
 
+> **Suporte a celular / telas touch:** em dispositivos touch (`pointer: coarse`), a interface web ativa automaticamente um cursor virtual em tela cheia (arrastar move o ponteiro dentro da arena, toque rápido clica) e adapta o teclado virtual do Ruffle — sem alterar nada no PC.
+
 > **Também funciona fora do navegador:** se preferir jogar pelo Ruffle Desktop ou Flash Player Standalone, basta abrir `swf/patched/thorvarium2.swf` (ou `1.3` / `1.2`):
 > ```shell
 > ruffle --tcp-connections allow swf/patched/thorvarium2.swf
@@ -128,7 +130,7 @@ npm run bots -- --host 127.0.0.1 --port 9000
 
 ## Patcheando arquivos `.swf`
 
-Os arquivos originais (apontando para `tf.globo.com`) ficam preservados em `swf/original/`. O patcher altera `HOST`, `PORT`, ativa `UseNetwork` e aplica as correções de compatibilidade do Ruffle:
+Os arquivos originais (apontando para `tf.globo.com`) ficam preservados em `swf/original/`. O patcher altera `HOST`, `PORT`, ativa `UseNetwork` e aplica correções idempotentes de compatibilidade (socket no Ruffle, acentuação/quebras de linha, limpeza determinística de torpedos, correção do cronômetro negativo e seleção de armas em telas touch):
 
 ```shell
 npm run patch -- <entrada.swf> <host> [porta] [saida.swf]
@@ -199,8 +201,38 @@ STORAGE_BACKEND=mongodb MONGODB_URI=mongodb+srv://usuario:senha@cluster/thorvari
 
 ---
 
-## Testes
+## Arbitragem Autoritativa de Batalhas (`v1` e `v2`)
+
+O servidor simula cada partida em paralelo usando `src/game-server/engine/` (`BattleEngine`, `validator.js`, `geometry_v1.json` e `geometry_v2.json`), tanto nas salas de **Thorvarium 1.2/1.3** (`v1`) quanto na sala de **Thorvarium 2** (`v2`).
+
+Configurável via [.env.example](.env.example):
+
+- `AUTHORITATIVE_BATTLE=1` — ativa/desativa a validação autoritativa.
+- `AUTHORITATIVE_MODE=balanced` *(padrão)*:
+  - **`balanced`**: bloqueia e aborta imediatamente violações estruturais impossíveis em clientes honestos (XML malformado, modelo/arma inválidos, arma não equipada, teleporte grosseiro, vitória forjada) e apenas registra `[WARN] [SOFT]` + snapshot no replay para divergências sensíveis a `hitTest`/timing entre clientes diferentes (EMP, cooldown de invisibilidade, bordas).
+  - **`strict`**: aborta a batalha em qualquer violação (`hard` ou `soft`).
+  - **`audit`**: apenas registra violações e snapshots no replay (`violations[]`) sem encerrar partidas.
+
+---
+
+## Testes e Scripts Auxiliares
+
+### Suíte padrão (100% Node.js puro, sem binários externos)
 
 ```shell
 npm test
+```
+
+Inclui testes unitários, integração TCP/WebSocket, bots, storage, `swf_patcher`, fuzzer caótico do protocolo SWF e verificação automática de higiene do repositório (`tests/shared/repo_hygiene.test.js`).
+
+### Scripts isolados (`scripts/`)
+
+Os scripts em `scripts/` são ferramentas opcionais de engenharia reversa e validação diferencial (nunca executados pelo `npm test`):
+
+- **`scripts/extract_swf_v2.js`** — extrai bounds e constantes de geometria diretamente do SWF.
+- **`scripts/ruffle_oracle.js`** — utilitário para instrumentar um SWF temporário e coletar estados por turno via `trace()`.
+- **`scripts/oracle_differential.js`** — compara o `BattleEngine` em JS contra um binário local do Ruffle (requer informar explicitamente o caminho via `RUFFLE_BIN`):
+
+```shell
+RUFFLE_BIN=/caminho/para/ruffle node --test scripts/oracle_differential.js
 ```

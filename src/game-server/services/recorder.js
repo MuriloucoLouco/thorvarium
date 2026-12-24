@@ -17,6 +17,7 @@ function create_battle_recorder({ enabled = false, dir = 'data/replays', storage
       start_battle() {},
       record_choices() {},
       record_moves() {},
+      record_violation() {},
       finish_battle() {},
     };
   }
@@ -44,6 +45,7 @@ function create_battle_recorder({ enabled = false, dir = 'data/replays', storage
       ],
       choices: [],
       moves: [],
+      violations: [],
     });
   }
 
@@ -67,6 +69,20 @@ function create_battle_recorder({ enabled = false, dir = 'data/replays', storage
     });
   }
 
+  function record_violation(battle_id, { sender = '', command = '', code = '', reason = '', xml = '', snapshot = null } = {}) {
+    const rec = active.get(battle_id);
+    if (!rec) return;
+    rec.violations.push({
+      ts: Date.now(),
+      sender,
+      command,
+      code,
+      reason,
+      xml,
+      snapshot,
+    });
+  }
+
   function finish_battle(battle_id, { reason, winner = null, rounds = null } = {}) {
     const rec = active.get(battle_id);
     if (!rec) return;
@@ -83,6 +99,7 @@ function create_battle_recorder({ enabled = false, dir = 'data/replays', storage
       players: rec.players,
       choices: rec.choices,
       moves: rec.moves,
+      ...(rec.violations.length > 0 ? { violations: rec.violations } : {}),
       result: {
         reason: reason || 'unknown',
         winner,
@@ -105,6 +122,7 @@ function create_battle_recorder({ enabled = false, dir = 'data/replays', storage
     start_battle,
     record_choices,
     record_moves,
+    record_violation,
     finish_battle,
   };
 }

@@ -1,0 +1,54 @@
+{
+  "source": "swf/original/thorvarium1.3.swf",
+  "arena": {
+    "cx0": 41,
+    "cy0": 43,
+    "width": 620,
+    "height": 470
+  },
+  "constants": {
+    "NNAVES": 6,
+    "TEQUIPE": 3,
+    "UNIDADEESPACO": 30,
+    "UNIDADEENERGIA": 100,
+    "VTORPEDO": 10,
+    "DANOTORPEDO": 300,
+    "DANOGRANADA": 200,
+    "DANOASTEROIDE": 20,
+    "DANOLASER": 20,
+    "DANOAUTODESTRUCT": 800,
+    "DANOMINA": 400,
+    "STEPS": 50
+  },
+  "ship": {
+    "nave_offset": { "tx": -0.6, "ty": -5.75 },
+    "centro_bounds": { "xmin": -8.85, "xmax": 8.85, "ymin": -8.85, "ymax": 8.85 },
+    "models": {
+      "1": { "centro_ty": 1.25, "bounds": { "xmin": -12.15, "xmax": 12.1, "ymin": -13.95, "ymax": 13.9 } },
+      "2": { "centro_ty": 1.25, "bounds": { "xmin": -13.65, "xmax": 13.65, "ymin": -13.0, "ymax": 12.95 } },
+      "3": { "centro_ty": 0, "bounds": { "xmin": -13.05, "xmax": 13.05, "ymin": -14.5, "ymax": 14.5 } },
+      "4": { "centro_ty": 0, "bounds": { "xmin": -13.2, "xmax": 13.15, "ymin": -14.65, "ymax": 14.6 } },
+      "5": { "centro_ty": 1.25, "bounds": { "xmin": -14.65, "xmax": 14.65, "ymin": -14.7, "ymax": 14.7 } }
+    }
+  },
+  "torpedo": {
+    "bola_bounds": { "xmin": -7.15, "xmax": 7.15, "ymin": -7.15, "ymax": 7.15 },
+    "triple_scale": 0.8
+  },
+  "laser": {
+    "gambi_bounds": { "xmin": -1, "xmax": 1, "ymin": -1, "ymax": 1 },
+    "gambi_ty": [
+      29, 63.8, 98.6, 133.4, 168.2, 203, 237.8, 272.6, 307.4, 342.2,
+      377, 411.8, 446.6, 481.4, 516.2, 551, 593.05, 626.65, 660.25,
+      693.85, 727.45, 761.05, 794.65
+    ]
+  },
+  "mine": {
+    "bounds": { "xmin": -6.55, "xmax": 6.55, "ymin": -6.55, "ymax": 6.55 }
+  },
+  "autodestruct": {
+    "hit_frame": 6,
+    "total_frames": 10,
+    "bounds_f6": { "xmin": -48.5, "xmax": 48.5, "ymin": -48.5, "ymax": 48.5 }
+  }
+}

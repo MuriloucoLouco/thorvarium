@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Thorvarium 2</title>
   <style>
     html, body {
@@ -10,33 +10,87 @@
       padding: 0;
       width: 100%;
       height: 100%;
+      height: 100dvh;
       background: #000;
       display: flex;
       align-items: center;
       justify-content: center;
       overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
     #game {
+      position: relative;
       width: min(100vw, calc(100vh * 700 / 550));
+      width: min(100vw, calc(100dvh * 700 / 550));
       height: min(100vh, calc(100vw * 550 / 700));
+      height: min(100dvh, calc(100vw * 550 / 700));
       overflow: hidden;
       background: #000;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
     ruffle-player {
       display: block;
       width: 100%;
       height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    #touch-pad {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      touch-action: none;
+      background: transparent;
+    }
+    #touch-pad.active {
+      display: block;
+    }
+    #virtual-cursor {
+      display: none;
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      margin-left: -2px;
+      margin-top: -2px;
+      z-index: 11;
+      pointer-events: none;
+      transform: translate3d(0, 0, 0);
+      transition: transform 60ms ease-out;
+    }
+    #virtual-cursor.active {
+      display: block;
+    }
+    #virtual-cursor.clicking {
+      transform: scale(0.88);
     }
   </style>
 </head>
 <body>
-  <div id="game"></div>
+  <div id="touch-pad"></div>
+  <div id="game">
+    <div id="virtual-cursor">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        <path d="M2 1.5 L2 16.5 L6.2 12.6 L9.3 18.2 L11.5 17 L8.4 11.5 L14.2 11.5 Z" fill="#ffffff" stroke="#111111" stroke-width="1.4" stroke-linejoin="round"/>
+      </svg>
+    </div>
+  </div>
   <script>
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     window.RufflePlayer = window.RufflePlayer || {};
     window.RufflePlayer.config = {
       autoplay: 'on',
       unmuteOverlay: 'visible',
+      contextMenu: 'off',
       backgroundColor: '#000000',
       letterbox: 'on',
       scale: 'showAll',
@@ -56,10 +110,11 @@
       const ruffle = window.RufflePlayer && window.RufflePlayer.newest();
       if (!ruffle) return false;
       const container = document.getElementById('game');
-      if (container.childElementCount > 0) return true;
+      if (container.querySelector('ruffle-player')) return true;
       const player = ruffle.createPlayer();
-      container.appendChild(player);
-      player.load('/swf/thorvarium2.swf?v=2');
+      container.insertBefore(player, container.firstChild);
+      player.load('/swf/thorvarium2.swf?v=4');
+      if (window.__patchMobileKeyboard) window.__patchMobileKeyboard(player);
       return true;
     }
 
@@ -87,7 +142,202 @@
       });
     }
 
+    function setupMobileTrackpad() {
+      const isCoarseTouch =
+        window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if (!isCoarseTouch) return;
+
+      const gameEl = document.getElementById('game');
+      const padEl = document.getElementById('touch-pad');
+      const cursorEl = document.getElementById('virtual-cursor');
+
+      padEl.classList.add('active');
+      cursorEl.classList.add('active');
+
+      let curX = 0.5;
+      let curY = 0.5;
+      let activeTouchId = null;
+      let lastX = 0;
+      let lastY = 0;
+      let startTime = 0;
+      let movedDist = 0;
+      const SENSITIVITY = 1.25;
+
+      function getTargetCanvas() {
+        const player = gameEl.querySelector('ruffle-player');
+        if (!player) return null;
+        return (player.shadowRoot && player.shadowRoot.querySelector('canvas')) || player;
+      }
+
+      function dispatchPointer(type, button, buttons) {
+        const target = getTargetCanvas();
+        if (!target) return;
+        const gameRect = gameEl.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        const clientX = gameRect.left + curX * gameRect.width;
+        const clientY = gameRect.top + curY * gameRect.height;
+        const offsetX = clientX - targetRect.left;
+        const offsetY = clientY - targetRect.top;
+        const ev = new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          clientX,
+          clientY,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          button,
+          buttons,
+        });
+        Object.defineProperty(ev, 'offsetX', { value: offsetX });
+        Object.defineProperty(ev, 'offsetY', { value: offsetY });
+        target.dispatchEvent(ev);
+      }
+
+      function renderCursor() {
+        const rect = gameEl.getBoundingClientRect();
+        cursorEl.style.left = `${curX * rect.width}px`;
+        cursorEl.style.top = `${curY * rect.height}px`;
+      }
+
+      function triggerClick() {
+        cursorEl.classList.add('clicking');
+        dispatchPointer('pointermove', 0, 0);
+        dispatchPointer('pointerdown', 0, 1);
+        setTimeout(() => {
+          dispatchPointer('pointerup', 0, 0);
+          cursorEl.classList.remove('clicking');
+        }, 40);
+      }
+
+      renderCursor();
+      window.addEventListener('resize', renderCursor);
+
+      padEl.addEventListener('touchstart', (e) => {
+        if (e.changedTouches.length === 0) return;
+        e.preventDefault();
+        if (activeTouchId !== null) return;
+        const t = e.changedTouches[0];
+        activeTouchId = t.identifier;
+        lastX = t.clientX;
+        lastY = t.clientY;
+        startTime = Date.now();
+        movedDist = 0;
+      }, { passive: false });
+
+      padEl.addEventListener('touchmove', (e) => {
+        if (activeTouchId === null) return;
+        e.preventDefault();
+        for (const t of e.changedTouches) {
+          if (t.identifier !== activeTouchId) continue;
+          const dx = t.clientX - lastX;
+          const dy = t.clientY - lastY;
+          lastX = t.clientX;
+          lastY = t.clientY;
+          movedDist += Math.hypot(dx, dy);
+          const rect = gameEl.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            curX = Math.max(0, Math.min(1, curX + (dx * SENSITIVITY) / rect.width));
+            curY = Math.max(0, Math.min(1, curY + (dy * SENSITIVITY) / rect.height));
+            renderCursor();
+            dispatchPointer('pointermove', 0, 0);
+          }
+        }
+      }, { passive: false });
+
+      function endTouch(e, allowTap) {
+        if (activeTouchId === null) return;
+        for (const t of e.changedTouches) {
+          if (t.identifier !== activeTouchId) continue;
+          activeTouchId = null;
+          if (allowTap && movedDist < 12 && Date.now() - startTime < 300) {
+            triggerClick();
+          }
+        }
+      }
+
+      padEl.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        endTouch(e, true);
+      }, { passive: false });
+
+      padEl.addEventListener('touchcancel', (e) => {
+        endTouch(e, false);
+      }, { passive: false });
+
+      window.__patchMobileKeyboard = function patchMobileKeyboard(player) {
+        let attempts = 0;
+        const timer = setInterval(() => {
+          attempts += 1;
+          const vk = player.shadowRoot && player.shadowRoot.getElementById('virtual-keyboard');
+          if (!vk) {
+            if (attempts > 50) clearInterval(timer);
+            return;
+          }
+          clearInterval(timer);
+
+          const SENTINEL = '\u200B';
+          let lastNativeBs = 0;
+
+          function resetSentinel() {
+            vk.value = SENTINEL;
+            try { vk.setSelectionRange(1, 1); } catch (_) {}
+          }
+
+          function sendKey(key, code, keyCode) {
+            for (const type of ['keydown', 'keyup']) {
+              player.dispatchEvent(new KeyboardEvent(type, {
+                key,
+                code,
+                keyCode,
+                which: keyCode,
+                bubbles: true,
+                composed: true,
+              }));
+            }
+          }
+
+          vk.addEventListener('focus', resetSentinel);
+          resetSentinel();
+
+          vk.addEventListener('keydown', (e) => {
+            if (e.key === 'Backspace' || e.keyCode === 8) {
+              lastNativeBs = Date.now();
+            }
+          });
+
+          vk.addEventListener('beforeinput', (e) => {
+            if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+              sendKey('Enter', 'Enter', 13);
+            }
+          });
+
+          // Captura antes do virtualKeyboardInput() do Ruffle usando sentinela não-vazia:
+          // IMEs como HeliBoard/OpenBoard só disparam Backspace se houver caractere antes do cursor.
+          vk.addEventListener('input', (e) => {
+            e.stopImmediatePropagation();
+            const raw = vk.value;
+            const clean = raw.replace(/\u200B/g, '');
+            if (clean.length > 0) {
+              for (const ch of clean) {
+                for (const type of ['keydown', 'keyup']) {
+                  player.dispatchEvent(new KeyboardEvent(type, { key: ch, bubbles: true, composed: true }));
+                }
+              }
+            } else if (!raw.includes(SENTINEL)) {
+              if (Date.now() - lastNativeBs > 50) {
+                sendKey('Backspace', 'Backspace', 8);
+              }
+            }
+            resetSentinel();
+          }, { capture: true });
+        }, 100);
+      };
+    }
+
     window.addEventListener('DOMContentLoaded', async () => {
+      setupMobileTrackpad();
       try {
         await loadScript(RUFFLE_CDN_URL, 10000);
         if (startPlayer()) return;

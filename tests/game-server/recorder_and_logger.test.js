@@ -66,6 +66,7 @@ describe('recorder & logger: registro de batalhas JSONL e log em arquivo', () =>
       record_battles: true,
       replays_dir: tmp,
       motd_enabled: false,
+      authoritative_battle: false,
     });
     const addr = await srv.start();
     const a = create_client(addr.port);
@@ -75,7 +76,7 @@ describe('recorder & logger: registro de batalhas JSONL e log em arquivo', () =>
       await a.connect();
       await b.connect();
 
-      a.send(`<System.Login msgID="1"><Username>${encode_text('Murilo')}</Username></System.Login>`);
+      a.send(`<System.Login msgID="1"><Username>${encode_text('Piloto')}</Username></System.Login>`);
       const id_a = extract_ticket(await a.next_message());
       b.send(`<System.Login msgID="1"><Username>${encode_text('[BOT]Andrezitos')}</Username></System.Login>`);
       const id_b = extract_ticket(await b.next_message());
@@ -87,22 +88,22 @@ describe('recorder & logger: registro de batalhas JSONL e log em arquivo', () =>
       await a.next_message();
 
       // Desafio + aceite
-      a.send(`<Room.Action roomID="Thorvarium2" clientID="${id_a}"><RecipientList user0="${encode_text('[BOT]Andrezitos')}"/><Chat>${encode_text('/system/desafio:Murilo')}</Chat></Room.Action>`);
+      a.send(`<Room.Action roomID="Thorvarium2" clientID="${id_a}"><RecipientList user0="${encode_text('[BOT]Andrezitos')}"/><Chat>${encode_text('/system/desafio:Piloto')}</Chat></Room.Action>`);
       await b.next_message();
       const acc = '<font color="#ffff00" size="12">O jogador <font size="12" color="#ffffff">[BOT]Andrezitos</font> aceitou seu desafio. Clique <a href="asfunction:jogar,[BOT]Andrezitos"><u>aqui</u></a> para jogar.</font>\n';
-      b.send(`<Room.Action roomID="Thorvarium2" clientID="${id_b}"><RecipientList user0="${encode_text('Murilo')}"/><Chat>${encode_text(acc)}</Chat></Room.Action>`);
+      b.send(`<Room.Action roomID="Thorvarium2" clientID="${id_b}"><RecipientList user0="${encode_text('Piloto')}"/><Chat>${encode_text(acc)}</Chat></Room.Action>`);
       await a.next_message();
 
       // Choices e moves
       a.send(`<Room.Action roomID="Thorvarium2" clientID="${id_a}"><RecipientList user0="${encode_text('[BOT]Andrezitos')}"/><Chat>${encode_text('/system/sendchoices:<choices equipe="1" />')}</Chat></Room.Action>`);
       await b.next_message();
-      b.send(`<Room.Action roomID="Thorvarium2" clientID="${id_b}"><RecipientList user0="${encode_text('Murilo')}"/><Chat>${encode_text('/system/sendchoices:<choices equipe="2" />')}</Chat></Room.Action>`);
+      b.send(`<Room.Action roomID="Thorvarium2" clientID="${id_b}"><RecipientList user0="${encode_text('Piloto')}"/><Chat>${encode_text('/system/sendchoices:<choices equipe="2" />')}</Chat></Room.Action>`);
       await a.next_message();
       a.send(`<Room.Action roomID="Thorvarium2" clientID="${id_a}"><RecipientList user0="${encode_text('[BOT]Andrezitos')}"/><Chat>${encode_text('/system/sendmoves:<jogada player="1" />')}</Chat></Room.Action>`);
       await b.next_message();
 
-      // Vitória de Murilo
-      const won = '<font color="#ffffff" size="12">Batalha encerrada: Murilo derrotou [BOT]Andrezitos. A batalha durou 5 rounds.</font>\n';
+      // Vitória de Piloto
+      const won = '<font color="#ffffff" size="12">Batalha encerrada: Piloto derrotou [BOT]Andrezitos. A batalha durou 5 rounds.</font>\n';
       a.send(`<Room.Action roomID="Thorvarium2" clientID="${id_a}"><Chat>${encode_text(won)}</Chat></Room.Action>`);
       await a.next_message();
       await b.next_message();
@@ -116,13 +117,13 @@ describe('recorder & logger: registro de batalhas JSONL e log em arquivo', () =>
       const rec = JSON.parse(lines[0]);
       assert.equal(rec.room_id, 'Thorvarium2');
       assert.deepEqual(rec.players, [
-        { username: 'Murilo', is_bot: false },
+        { username: 'Piloto', is_bot: false },
         { username: '[BOT]Andrezitos', is_bot: true },
       ]);
       assert.equal(rec.choices.length, 2);
       assert.equal(rec.moves.length, 1);
       assert.equal(rec.result.reason, 'battle_won');
-      assert.equal(rec.result.winner, 'Murilo');
+      assert.equal(rec.result.winner, 'Piloto');
       assert.equal(rec.result.rounds, 5);
     } finally {
       a.close();
@@ -139,7 +140,7 @@ describe('recorder & logger: registro de batalhas JSONL e log em arquivo', () =>
 
     try {
       const l_txt = create_logger({ silent: true, log_file: txt_path, log_format: 'text', service: 'game-server' });
-      l_txt.info(`Login de ${l_txt.format_user({ username: 'Murilo', clientID: 7 })}`);
+      l_txt.info(`Login de ${l_txt.format_user({ username: 'Piloto', clientID: 7 })}`);
       l_txt.warn('Rate limit', { ip: '1.2.3.4' });
       l_txt.close();
 
@@ -150,7 +151,7 @@ describe('recorder & logger: registro de batalhas JSONL e log em arquivo', () =>
       await new Promise((r) => setTimeout(r, 30));
 
       const txt = fs.readFileSync(txt_path, 'utf8');
-      assert.match(txt, /\[INFO\] \[game-server\] Login de Murilo:7/);
+      assert.match(txt, /\[INFO\] \[game-server\] Login de Piloto:7/);
       assert.equal(txt.includes('\x1b['), false);
       assert.match(txt, /\[WARN\] \[game-server\] Rate limit \{"ip":"1\.2\.3\.4"\}/);
 

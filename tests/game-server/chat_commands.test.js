@@ -88,12 +88,12 @@ describe('chat commands, MOTD banner & session stats', () => {
       await a.connect();
       await b.connect();
 
-      a.send(`<System.Login msgID="1"><Username>${encode_text('Murilo')}</Username></System.Login>`);
+      a.send(`<System.Login msgID="1"><Username>${encode_text('Piloto')}</Username></System.Login>`);
       const id_a = extract_ticket(await a.next_message());
       b.send(`<System.Login msgID="1"><Username>${encode_text('[BOT]VitoriaRegia')}</Username></System.Login>`);
       const id_b = extract_ticket(await b.next_message());
 
-      // Murilo entra -> recebe Accepted + MOTD automaticamente (sem "ESTACAO ESPACIAL")
+      // Piloto entra -> recebe Accepted + MOTD automaticamente (sem "ESTACAO ESPACIAL")
       a.send(`<Room.Enter msgID="2" roomID="Thorvarium2" clientID="${id_a}"/>`);
       assert.match(await a.next_message(), /<Accepted msgID="2"/);
       const motd = extract_chat(await a.next_message());
@@ -107,67 +107,67 @@ describe('chat commands, MOTD banner & session stats', () => {
       a.send(`<Room.Enter msgID="4" roomID="Thorvarium2" clientID="${id_a}"/>`);
       assert.match(await a.next_message(), /<Accepted msgID="4"/);
 
-      // Bot entra -> recebe só Accepted (sem MOTD), Murilo recebe ParticipantEntered
+      // Bot entra -> recebe só Accepted (sem MOTD), Piloto recebe ParticipantEntered
       b.send(`<Room.Enter msgID="2" roomID="Thorvarium2" clientID="${id_b}"/>`);
       assert.match(await b.next_message(), /<Accepted msgID="2"/);
       assert.match(await a.next_message(), /ParticipantEntered[^>]*username="\[BOT\]VitoriaRegia"/);
 
       // /help (privado)
-      a.send_chat(id_a, 'Murilo', '/help');
+      a.send_chat(id_a, 'Piloto', '/help');
       assert.match(extract_chat(await a.next_message()), /Comandos do Chat/);
 
       // /me (broadcast na sala + XSS escapado)
-      a.send_chat(id_a, 'Murilo', '/me prepara <b>torpedos</b>');
+      a.send_chat(id_a, 'Piloto', '/me prepara <b>torpedos</b>');
       const me_a = extract_chat(await a.next_message());
       const me_b = extract_chat(await b.next_message());
       assert.equal(me_a, me_b);
-      assert.match(me_a, /\* Murilo prepara &lt;b&gt;torpedos&lt;\/b&gt;/);
+      assert.match(me_a, /\* Piloto prepara &lt;b&gt;torpedos&lt;\/b&gt;/);
 
       // /w (sussurro privado para o bot + eco para remetente)
-      a.send_chat(id_a, 'Murilo', '/w [BOT]VitoriaRegia oi planta');
-      assert.match(extract_chat(await b.next_message()), /\[PM de Murilo\] oi planta/);
+      a.send_chat(id_a, 'Piloto', '/w [BOT]VitoriaRegia oi planta');
+      assert.match(extract_chat(await b.next_message()), /\[PM de Piloto\] oi planta/);
       assert.match(extract_chat(await a.next_message()), /\[PM para \[BOT\]VitoriaRegia\] oi planta/);
 
       // /roll 20 (broadcast)
-      a.send_chat(id_a, 'Murilo', '/roll 20');
+      a.send_chat(id_a, 'Piloto', '/roll 20');
       const roll_a = extract_chat(await a.next_message());
       await b.next_message();
-      assert.match(roll_a, /\* Murilo rolou 1d20 e tirou <b>\d+<\/b>!/);
+      assert.match(roll_a, /\* Piloto rolou 1d20 e tirou <b>\d+<\/b>!/);
 
       // /who e /whois
-      a.send_chat(id_a, 'Murilo', '/who');
+      a.send_chat(id_a, 'Piloto', '/who');
       assert.match(extract_chat(await a.next_message()), /2 online: 1 humano\(s\), 1 bot\(s\)/);
 
-      a.send_chat(id_a, 'Murilo', '/whois [BOT]VitoriaRegia');
+      a.send_chat(id_a, 'Piloto', '/whois [BOT]VitoriaRegia');
       const whois = extract_chat(await a.next_message());
       assert.match(whois, /WHOIS: \[BOT\]VitoriaRegia/);
       assert.match(whois, /Tipo:.*Bot/);
       assert.match(whois, /<BR><font color="#CCCCCC">Status:/);
       assert.equal(whois.includes('Elo'), false);
 
-      // Simula vitória de Murilo para testar /whois (com stats), /rank e persistência em stats.json
-      srv.stats.record_win('Murilo', '[BOT]VitoriaRegia');
+      // Simula vitória de Piloto para testar /whois (com stats), /rank e persistência em stats.json
+      srv.stats.record_win('Piloto', '[BOT]VitoriaRegia');
 
-      a.send_chat(id_a, 'Murilo', '/whois');
+      a.send_chat(id_a, 'Piloto', '/whois');
       const st = extract_chat(await a.next_message());
-      assert.match(st, /WHOIS: Murilo/);
+      assert.match(st, /WHOIS: Piloto/);
       assert.match(st, /1V \/ 0D \/ 0E - 100%/);
       assert.match(st, /Sequencia atual:.*1/);
 
-      a.send_chat(id_a, 'Murilo', '/rank');
+      a.send_chat(id_a, 'Piloto', '/rank');
       const rk = extract_chat(await a.next_message());
       assert.match(rk, /Top 5 Pilotos/);
-      assert.match(rk, /1\..*Murilo.*1V \/ 0D \/ 0E/);
+      assert.match(rk, /1\..*Piloto.*1V \/ 0D \/ 0E/);
       assert.equal(rk.includes('Elo'), false);
 
       // Comando desconhecido
-      a.send_chat(id_a, 'Murilo', '/naoexiste');
+      a.send_chat(id_a, 'Piloto', '/naoexiste');
       assert.match(extract_chat(await a.next_message()), /Comando desconhecido: \/naoexiste/);
 
-      // Ao desconectar, stats da sessão de Murilo são limpos (não vaza para próximo usuário com mesmo nick)
+      // Ao desconectar, stats da sessão de Piloto são limpos (não vaza para próximo usuário com mesmo nick)
       a.close();
       await new Promise((r) => setTimeout(r, 40));
-      assert.equal(srv.stats.get_player('Murilo').games, 0);
+      assert.equal(srv.stats.get_player('Piloto').games, 0);
     } finally {
       a.close();
       b.close();
@@ -178,7 +178,7 @@ describe('chat commands, MOTD banner & session stats', () => {
   it('suporta /register, /identify, /ghost, timeout automático e persistência de stats só para nicks registrados', async () => {
     assert.equal(mask_sensitive_command('/register segredo123'), '/register ***');
     assert.equal(mask_sensitive_command('/identify segredo123'), '/identify ***');
-    assert.equal(mask_sensitive_command('/ghost Murilo segredo123'), '/ghost Murilo ***');
+    assert.equal(mask_sensitive_command('/ghost Piloto segredo123'), '/ghost Piloto ***');
     assert.equal(mask_sensitive_command('/me ola'), '/me ola');
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thorvarium-acc-'));
@@ -204,45 +204,45 @@ describe('chat commands, MOTD banner & session stats', () => {
     try {
       // 1. Dono entra, ganha 1 partida na sessão e registra o nick (preservando a vitória)
       await owner.connect();
-      owner.send(`<System.Login msgID="1"><Username>${encode_text('Murilo')}</Username></System.Login>`);
+      owner.send(`<System.Login msgID="1"><Username>${encode_text('Piloto')}</Username></System.Login>`);
       const id_owner = extract_ticket(await owner.next_message());
       owner.send(`<Room.Enter msgID="2" roomID="Thorvarium2" clientID="${id_owner}"/>`);
       await owner.next_message();
 
-      srv.stats.record_win(srv.store.get_user_by_username('Murilo'), { username: 'BotX' });
-      owner.send_chat(id_owner, 'Murilo', '/register senha123');
+      srv.stats.record_win(srv.store.get_user_by_username('Piloto'), { username: 'BotX' });
+      owner.send_chat(id_owner, 'Piloto', '/register senha123');
       assert.match(extract_chat(await owner.next_message()), /registrado com sucesso/);
 
       // Sai da sala -> stats persistentes continuam salvos em accounts.json
       owner.close();
       await new Promise((r) => setTimeout(r, 40));
-      assert.equal(srv.stats.get_player('Murilo').wins, 1);
+      assert.equal(srv.stats.get_player('Piloto').wins, 1);
       assert.equal(fs.existsSync(accounts_file), true);
 
-      // 2. Impostor 1 entra como Murilo sem fazer /identify -> é desconectado pelo timeout (120ms)
+      // 2. Impostor 1 entra como Piloto sem fazer /identify -> é desconectado pelo timeout (120ms)
       await imp1.connect();
       let imp1_closed = false;
-      imp1.send(`<System.Login msgID="1"><Username>${encode_text('Murilo')}</Username></System.Login>`);
+      imp1.send(`<System.Login msgID="1"><Username>${encode_text('Piloto')}</Username></System.Login>`);
       const id_imp1 = extract_ticket(await imp1.next_message());
       imp1.send(`<Room.Enter msgID="2" roomID="Thorvarium2" clientID="${id_imp1}"/>`);
       await imp1.next_message();
       assert.match(extract_chat(await imp1.next_message()), /Este nick e registrado\. Digite/);
 
       // Enquanto não autenticado, não altera os stats do dono
-      srv.stats.record_win({ username: 'Outro' }, srv.store.get_user_by_username('Murilo'));
-      assert.equal(srv.stats.get_player('Murilo').losses, 0);
+      srv.stats.record_win({ username: 'Outro' }, srv.store.get_user_by_username('Piloto'));
+      assert.equal(srv.stats.get_player('Piloto').losses, 0);
 
       // Aguarda kick por timeout
       const kick_msg = extract_chat(await imp1.next_message());
       assert.match(kick_msg, /Tempo esgotado/);
       await new Promise((r) => setTimeout(r, 40));
-      assert.equal(srv.store.get_user_by_username('Murilo'), null);
+      assert.equal(srv.store.get_user_by_username('Piloto'), null);
       imp1_closed = true;
       assert.equal(imp1_closed, true);
 
-      // 3. Impostor 2 entra como Murilo -> Dono entra como Visitante e usa /ghost Murilo senha123
+      // 3. Impostor 2 entra como Piloto -> Dono entra como Visitante e usa /ghost Piloto senha123
       await imp2.connect();
-      imp2.send(`<System.Login msgID="1"><Username>${encode_text('Murilo')}</Username></System.Login>`);
+      imp2.send(`<System.Login msgID="1"><Username>${encode_text('Piloto')}</Username></System.Login>`);
       const id_imp2 = extract_ticket(await imp2.next_message());
       imp2.send(`<Room.Enter msgID="2" roomID="Thorvarium2" clientID="${id_imp2}"/>`);
       await imp2.next_message();
@@ -255,10 +255,10 @@ describe('chat commands, MOTD banner & session stats', () => {
       await helper.next_message();
       await imp2.next_message(); // ParticipantEntered Visitante
 
-      helper.send_chat(id_helper, 'Visitante', '/ghost Murilo senha123');
+      helper.send_chat(id_helper, 'Visitante', '/ghost Piloto senha123');
       assert.match(extract_chat(await helper.next_message()), /desconectada/);
       await new Promise((r) => setTimeout(r, 40));
-      assert.equal(srv.store.get_user_by_username('Murilo'), null);
+      assert.equal(srv.store.get_user_by_username('Piloto'), null);
 
       // 4. Verifica escrita atômica (sem arquivo .tmp sobrando) e persistência após reinício do servidor
       assert.equal(fs.existsSync(`${accounts_file}.tmp`), false);
@@ -271,9 +271,9 @@ describe('chat commands, MOTD banner & session stats', () => {
         motd_enabled: false,
         accounts_file,
       });
-      assert.equal(srv2.accounts.is_registered('Murilo'), true);
-      assert.equal(srv2.accounts.verify('Murilo', 'senha123'), true);
-      assert.equal(srv2.stats.get_player('Murilo').wins, 1);
+      assert.equal(srv2.accounts.is_registered('Piloto'), true);
+      assert.equal(srv2.accounts.verify('Piloto', 'senha123'), true);
+      assert.equal(srv2.stats.get_player('Piloto').wins, 1);
       await srv2.stop();
 
       // 5. Verifica padrão de ACCOUNTS_FILE e desabilitação explícita

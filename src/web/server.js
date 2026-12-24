@@ -7,6 +7,14 @@ const { load_web_config } = require('./config.js');
 const { create_logger } = require('../shared/logger.js');
 const { create_ws_proxy } = require('./ws_proxy.js');
 
+const SECURITY_HEADERS = Object.freeze({
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://unpkg.com; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: https://unpkg.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+});
+
 const MIME_TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -32,7 +40,7 @@ function resolve_safe_path(root_dir, req_subpath) {
 function serve_file(res, file_path) {
   fs.stat(file_path, (err, stat) => {
     if (err || !stat.isFile()) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not Found');
       return;
     }
@@ -40,6 +48,7 @@ function serve_file(res, file_path) {
     const ext = path.extname(file_path).toLowerCase();
     const content_type = MIME_TYPES[ext] || 'application/octet-stream';
     res.writeHead(200, {
+      ...SECURITY_HEADERS,
       'Content-Type': content_type,
       'Content-Length': stat.size,
       'Cache-Control': ext === '.wasm' ? 'public, max-age=86400' : 'no-cache',
@@ -48,7 +57,7 @@ function serve_file(res, file_path) {
     const stream = fs.createReadStream(file_path);
     stream.on('error', () => {
       if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.writeHead(500, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
       }
       res.end();
     });
@@ -98,6 +107,7 @@ function create_web_server(overrides = {}) {
         uptime_s: Math.floor((Date.now() - started_at) / 1000),
       });
       res.writeHead(200, {
+        ...SECURITY_HEADERS,
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': Buffer.byteLength(body),
       });

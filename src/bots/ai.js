@@ -391,15 +391,15 @@ function plan_turn(sim, team, difficulty = 'medio', rng = Math.random) {
   const moves = [];
 
   for (const ship of my_ships) {
-    if (!ship.alive) {
+    if (!ship.alive || ship.disabled) {
       moves.push({
         ship_id: ship.id,
-        x: ship.x,
-        y: ship.y,
+        x: Math.round(ship.x),
+        y: Math.round(ship.y),
         rotation: ship.rotation,
         arma: WEAPONS.NONE,
-        tx: ship.x,
-        ty: ship.y,
+        tx: Math.round(ship.x),
+        ty: Math.round(ship.y),
       });
       continue;
     }

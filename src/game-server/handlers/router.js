@@ -1,8 +1,10 @@
 'use strict';
 
-const { decode_hex, filter } = require('../../shared/tools.js');
+const { decode_hex, filter, secure_text } = require('../../shared/tools.js');
 const { parse_message } = require('../chat.js');
 const responses = require('../responses.js');
+const { BattleEngine } = require('../engine/battle_engine.js');
+const { validate_choices, validate_moves } = require('../engine/validator.js');
 const { build_motd, handle_chat_command, mask_sensitive_command, clear_identify_timer } = require('../commands.js');
 const { safe_write } = require('../../shared/protocol/framing.js');
 const {
@@ -54,6 +56,124 @@ function broadcast_exit(ctx, roomID, user) {
   }
 }
 
+const ABORTED_SENTINEL = Symbol('BATTLE_ABORTED');
+
+function get_room_engine_version(roomID) {
+  if (roomID === 'Thorvarium2') return 'v2';
+  if (roomID === 'Thorvarium' || roomID === 'thorvarium') return 'v1';
+  return null;
+}
+
+function classify_result_mismatch_severity(engine, reported_kind, expected_winner_team) {
+  if (!engine || !engine.initialized || engine.round === 0) {
+    return 'hard';
+  }
+  const alive1 = engine.get_team_ships(1, true);
+  const alive2 = engine.get_team_ships(2, true);
+  const sum_hp = (arr) => arr.reduce((acc, s) => acc + Math.max(0, s.hp), 0);
+
+  if (reported_kind === 'battle_won') {
+    const loser_alive = expected_winner_team === 1 ? alive2 : alive1;
+    // Se o perdedor ainda tem >1 nave viva ou >150 HP no motor, é vitória forjada clara
+    if (loser_alive.length > 1 || sum_hp(loser_alive) > 150) {
+      return 'hard';
+    }
+    return 'soft';
+  }
+
+  // battle_draw: só é soft se ambos estiverem no limite (<=1 nave e <=150 HP cada)
+  if (alive1.length > 1 || alive2.length > 1 || sum_hp(alive1) > 150 || sum_hp(alive2) > 150) {
+    return 'hard';
+  }
+  return 'soft';
+}
+
+function handle_authoritative_violation(
+  ctx,
+  battle,
+  engine_entry,
+  offender,
+  opponent,
+  { command, code, reason, severity = 'hard', xml = '' }
+) {
+  const snapshot = engine_entry && engine_entry.engine && engine_entry.engine.initialized
+    ? engine_entry.engine.get_snapshot()
+    : null;
+
+  if (battle && ctx.recorder && typeof ctx.recorder.record_violation === 'function') {
+    ctx.recorder.record_violation(battle.id, {
+      sender: offender ? offender.username : '',
+      command,
+      code,
+      reason,
+      xml,
+      snapshot,
+    });
+  }
+
+  const mode = (ctx.config && ctx.config.authoritative_mode) || 'balanced';
+  const roomID = (offender && offender.roomID) || (opponent && opponent.roomID) || 'Thorvarium2';
+
+  if (mode === 'audit') {
+    ctx.logger.warn(
+      `[${roomID}] [AUDIT] Violação #${battle ? battle.id : '?'} (${code}/${severity}) envolvendo ${offender ? ctx.logger.format_user(offender) : '?'}: ${reason}`
+    );
+    return null;
+  }
+
+  if (mode === 'balanced' && severity === 'soft') {
+    ctx.logger.warn(
+      `[${roomID}] [SOFT] Divergência #${battle ? battle.id : '?'} (${code}) envolvendo ${offender ? ctx.logger.format_user(offender) : '?'}: ${reason}`
+    );
+    return null;
+  }
+
+  return abort_battle_with_reason(ctx, battle, offender, opponent, code, reason);
+}
+
+function abort_battle_with_reason(ctx, battle, offender, opponent, reason_code, reason_text) {
+  if (battle && ctx.battle_engines) {
+    ctx.battle_engines.delete(battle.id);
+  }
+  if (offender) {
+    ctx.store.end_battle_for_user(offender.clientID);
+  }
+
+  const roomID = (offender && offender.roomID) || (opponent && opponent.roomID) || 'Thorvarium2';
+  const safe_reason = secure_text(reason_text || 'Inconsistência detectada na batalha.');
+  const notice_html =
+    `<font color="#FF6666">[Sistema] Batalha encerrada (${secure_text(reason_code)}): ${safe_reason}</font><BR>`;
+
+  if (offender && offender.socket && !offender.socket.destroyed) {
+    // Envia /system/afinou: em nome do oponente para o cliente Flash sair da tela de batalha e ver o aviso no lobby
+    const offender_afinou = build_room_action(opponent ? opponent.username : 'Sistema', roomID, '/system/afinou:');
+    if (offender_afinou) send(ctx, offender.socket, offender_afinou);
+    const offender_xml = build_room_action('Sistema', roomID, notice_html);
+    if (offender_xml) send(ctx, offender.socket, offender_xml);
+  }
+
+  if (opponent && opponent.socket && !opponent.socket.destroyed) {
+    // Envia /system/afinou: em nome do infrator para o cliente Flash do oponente sair da tela de batalha
+    const afinou_xml = build_room_action(offender ? offender.username : 'Sistema', roomID, '/system/afinou:');
+    if (afinou_xml) send(ctx, opponent.socket, afinou_xml);
+    const opponent_xml = build_room_action('Sistema', roomID, notice_html);
+    if (opponent_xml) send(ctx, opponent.socket, opponent_xml);
+  }
+
+  if (battle && ctx.recorder) {
+    ctx.recorder.finish_battle(battle.id, {
+      reason: reason_code,
+      winner: null,
+      rounds: null,
+    });
+  }
+
+  ctx.logger.warn(
+    `[${roomID}] Batalha #${battle ? battle.id : '?'} abortada (${reason_code}) envolvendo ${offender ? ctx.logger.format_user(offender) : '?'}: ${reason_text}`
+  );
+  return ABORTED_SENTINEL;
+}
+
 function disconnect_user(ctx, user) {
   if (!user) {
     return;
@@ -64,6 +184,9 @@ function disconnect_user(ctx, user) {
     user.motd_timer = null;
   }
   const active_battle = ctx.store.get_battle_for_user(user.clientID);
+  if (active_battle && ctx.battle_engines) {
+    ctx.battle_engines.delete(active_battle.id);
+  }
   const removed = ctx.store.remove_user(user.clientID);
   if (!removed) {
     return;
@@ -278,6 +401,9 @@ function handle_room_exit(ctx, xml, socket) {
 
   ctx.store.leave_room(user.clientID);
   const ended = ctx.store.end_battle_for_user(user.clientID);
+  if (ended && ctx.battle_engines) {
+    ctx.battle_engines.delete(ended.battle.id);
+  }
   if (ended && ctx.recorder) {
     ctx.recorder.finish_battle(ended.battle.id, {
       reason: 'room_exit',
@@ -311,6 +437,9 @@ function interpret_command(ctx, action) {
   if (action.command === 'afinou') {
     if (store.is_in_battle_with(user.clientID, action.target.clientID)) {
       const ended = store.end_battle_for_user(user.clientID);
+      if (ended && ctx.battle_engines) {
+        ctx.battle_engines.delete(ended.battle.id);
+      }
       if (ended && ctx.recorder) {
         ctx.recorder.finish_battle(ended.battle.id, {
           reason: 'afinou',
@@ -343,6 +472,74 @@ function interpret_command(ctx, action) {
 
   // sendchoices / sendmoves
   const battle = store.get_battle_for_user(user.clientID);
+  const engine_entry = battle && ctx.battle_engines ? ctx.battle_engines.get(battle.id) : null;
+
+  if (engine_entry) {
+    const expected_team = battle.p1 === user.clientID ? 1 : 2;
+    const opponent = action.target || store.get_opponent(user.clientID);
+
+    if (action.command === 'sendchoices') {
+      if (engine_entry.engine.has_choices(expected_team)) {
+        logger.debug(`[${user.roomID}] Ignorando sendchoices duplicado de ${logger.format_user(user)}`);
+        return ABORTED_SENTINEL;
+      }
+      const check = validate_choices(action.parameters, { expected_team, version: engine_entry.version });
+      if (!check.ok) {
+        const res = handle_authoritative_violation(ctx, battle, engine_entry, user, opponent, {
+          command: 'sendchoices',
+          code: check.code,
+          reason: check.reason,
+          severity: check.severity || 'hard',
+          xml: action.parameters,
+        });
+        if (res === ABORTED_SENTINEL) return res;
+      } else {
+        engine_entry.engine.set_choices(expected_team, check.data);
+      }
+    } else if (action.command === 'sendmoves') {
+      if (!engine_entry.engine.initialized) {
+        const res = handle_authoritative_violation(ctx, battle, engine_entry, user, opponent, {
+          command: 'sendmoves',
+          code: 'moves_before_choices',
+          reason: 'Jogada enviada antes das escolhas de ambos os jogadores.',
+          severity: 'hard',
+          xml: action.parameters,
+        });
+        if (res === ABORTED_SENTINEL) return res;
+      } else if (engine_entry.engine.has_pending_moves(expected_team)) {
+        logger.debug(`[${user.roomID}] Ignorando sendmoves duplicado no mesmo turno de ${logger.format_user(user)}`);
+        return ABORTED_SENTINEL;
+      } else {
+        const check = validate_moves(action.parameters, {
+          expected_team,
+          engine: engine_entry.engine,
+          version: engine_entry.version,
+        });
+        if (!check.ok) {
+          const res = handle_authoritative_violation(ctx, battle, engine_entry, user, opponent, {
+            command: 'sendmoves',
+            code: check.code,
+            reason: check.reason,
+            severity: check.severity || 'hard',
+            xml: action.parameters,
+          });
+          if (res === ABORTED_SENTINEL) return res;
+          // Em modo balanced (soft) ou audit, re-parseia sem estado do engine para manter o BattleEngine sincronizado
+          const fallback = validate_moves(action.parameters, {
+            expected_team,
+            engine: null,
+            version: engine_entry.version,
+          });
+          if (fallback.ok && engine_entry.engine.submit_moves(expected_team, fallback.data)) {
+            engine_entry.engine.resolve_pending_turn();
+          }
+        } else if (engine_entry.engine.submit_moves(expected_team, check.data)) {
+          engine_entry.engine.resolve_pending_turn();
+        }
+      }
+    }
+  }
+
   if (battle && ctx.recorder) {
     if (action.command === 'sendchoices') {
       ctx.recorder.record_choices(battle.id, user.username, action.parameters);
@@ -359,6 +556,16 @@ function interpret_privmsg(ctx, action) {
 
   if (action.data === 'accepted') {
     const battle = store.start_battle(action.target.clientID, user.clientID);
+    const engine_version = get_room_engine_version(user.roomID);
+    if (battle && ctx.battle_engines && ctx.config.authoritative_battle !== false && engine_version) {
+      ctx.battle_engines.set(battle.id, {
+        engine: new BattleEngine({ version: engine_version }),
+        version: engine_version,
+        p1_id: battle.p1,
+        p2_id: battle.p2,
+        room_id: user.roomID,
+      });
+    }
     if (battle && ctx.recorder) {
       ctx.recorder.start_battle(battle, action.target, user, user.roomID);
     }
@@ -391,6 +598,23 @@ function interpret_broadcast(ctx, action) {
   }
 
   if (action.data === 'battle_won') {
+    const battle = store.get_battle_for_user(user.clientID);
+    const engine_entry = battle && ctx.battle_engines ? ctx.battle_engines.get(battle.id) : null;
+    if (engine_entry) {
+      const expected_outcome = battle.p1 === user.clientID ? 'team1' : 'team2';
+      if (engine_entry.engine.outcome !== expected_outcome) {
+        const winner_team = battle.p1 === user.clientID ? 1 : 2;
+        const severity = classify_result_mismatch_severity(engine_entry.engine, 'battle_won', winner_team);
+        const res = handle_authoritative_violation(ctx, battle, engine_entry, user, action.opponent, {
+          command: 'battle_won',
+          code: 'result_mismatch',
+          severity,
+          reason: `Resultado de vitória reportado por ${user.username} diverge do estado autoritativo do servidor (esperado: ${engine_entry.engine.outcome || 'em andamento'}).`,
+        });
+        if (res === ABORTED_SENTINEL) return res;
+      }
+      ctx.battle_engines.delete(battle.id);
+    }
     const ended = store.end_battle_for_user(user.clientID);
     if (ended && ctx.recorder) {
       ctx.recorder.finish_battle(ended.battle.id, {
@@ -407,6 +631,21 @@ function interpret_broadcast(ctx, action) {
   }
 
   if (action.data === 'battle_draw') {
+    const battle = store.get_battle_for_user(user.clientID);
+    const engine_entry = battle && ctx.battle_engines ? ctx.battle_engines.get(battle.id) : null;
+    if (engine_entry) {
+      if (engine_entry.engine.outcome !== 'draw') {
+        const severity = classify_result_mismatch_severity(engine_entry.engine, 'battle_draw', null);
+        const res = handle_authoritative_violation(ctx, battle, engine_entry, user, action.opponent, {
+          command: 'battle_draw',
+          code: 'result_mismatch',
+          severity,
+          reason: `Resultado de empate reportado por ${user.username} diverge do estado autoritativo do servidor (esperado: ${engine_entry.engine.outcome || 'em andamento'}).`,
+        });
+        if (res === ABORTED_SENTINEL) return res;
+      }
+      ctx.battle_engines.delete(battle.id);
+    }
     const ended = store.end_battle_for_user(user.clientID);
     if (ended && ctx.recorder) {
       ctx.recorder.finish_battle(ended.battle.id, {
@@ -424,6 +663,9 @@ function interpret_broadcast(ctx, action) {
 
   if (action.data === 'backtochat') {
     const ended = store.end_battle_for_user(user.clientID);
+    if (ended && ctx.battle_engines) {
+      ctx.battle_engines.delete(ended.battle.id);
+    }
     if (ended && ctx.recorder) {
       ctx.recorder.finish_battle(ended.battle.id, {
         reason: 'backtochat',
@@ -524,6 +766,9 @@ function handle_room_action(ctx, xml, socket) {
   }
 
   const response_message = interpret_action(ctx, action);
+  if (response_message === ABORTED_SENTINEL) {
+    return null;
+  }
   if (!response_message) {
     return build_exception(0);
   }
@@ -581,9 +826,14 @@ function route_message(ctx, xml_root, socket) {
 }
 
 function create_router(ctx) {
+  const router_ctx = {
+    ...ctx,
+    battle_engines: ctx.battle_engines || new Map(),
+  };
   return {
-    route: (xml_root, socket) => route_message(ctx, xml_root, socket),
-    disconnect_user: (user) => disconnect_user(ctx, user),
+    route: (xml_root, socket) => route_message(router_ctx, xml_root, socket),
+    disconnect_user: (user) => disconnect_user(router_ctx, user),
+    battle_engines: router_ctx.battle_engines,
   };
 }
 

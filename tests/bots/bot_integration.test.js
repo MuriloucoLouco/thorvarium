@@ -288,9 +288,9 @@ describe('bot: integração TCP com servidor real', () => {
         raca: 1,
         scenario: { cenario: 0, asteroids: [], black_hole: null },
         ships: [
-          { id: 1, modelo: 3, arma1: 2, arma2: 4 },
-          { id: 2, modelo: 3, arma1: 1, arma2: 8 },
-          { id: 3, modelo: 2, arma1: 3, arma2: 7 },
+          { id: 1, model: 3, arma1: 2, arma2: 4 },
+          { id: 2, model: 3, arma1: 1, arma2: 8 },
+          { id: 3, model: 2, arma1: 3, arma2: 7 },
         ],
       });
       human.send_chat(`/system/sendchoices:${choices_xml}`, ['BotReativo']);
