@@ -5,7 +5,7 @@ Recriação do servidor do antigo jogo Flash multiplayer **Thorvarium**, agora o
 - **`src/game-server/`** — Servidor TCP do jogo (protocolo FFDK).
 - **`src/web/`** — Servidor HTTP simples que serve o **Thorvarium 2** no navegador com **Ruffle** self-hosted (`@ruffle-rs/ruffle`) e uma ponte WebSocket → TCP (`/ws`).
 - **`src/bots/`** — Runner de bots e IA orientados por arquivo de configuração (`config/bots.json`).
-- **`src/shared/`** — Protocolo compartilhado, logger e patcher de arquivos `.swf`.
+- **`src/shared/`** — Protocolo compartilhado, logger, camada de armazenamento (`storage/`) e patcher de arquivos `.swf`.
 
 ---
 
@@ -156,26 +156,46 @@ Comandos disponíveis direto no chat da sala:
 - `/whois [nick]` — mostra tipo, tempo online, status e estatísticas (persistentes para nicks registrados, da sessão para visitantes)
 - `/rank` (ou `/top`) — Top 5 pilotos por vitórias
 - `/roll [N]` (ou `/dado`) — rola um dado de `1` a `N` (padrão `100`)
-- `/register <senha>` — registra seu nick com senha (`scrypt`) e torna suas estatísticas persistentes em `data/accounts.json` por padrão (use `ACCOUNTS_FILE=` vazio para desativar)
+- `/register <senha>` — registra seu nick com senha (`scrypt`) e torna suas estatísticas persistentes (por padrão em `data/accounts.json`, ou no banco definido em `STORAGE_BACKEND`; use `STORAGE_ACCOUNTS=none` para desativar)
 - `/identify <senha>` — autentica um nick registrado (prazo de `30s` ao entrar na sala, senão o servidor desconecta)
 - `/ghost <nick> <senha>` — desconecta quem estiver usando seu nick registrado para você reconectar com ele
 
 ---
 
-## Registro de Batalhas e Logs em Arquivo (opcional)
+## Armazenamento, Replays e Logs
 
-Ambos vêm desativados por padrão e podem ser ativados por variáveis de ambiente (veja [.env.example](.env.example)):
+A camada de armazenamento (`src/shared/storage/`) suporta **`file`** (padrão), **`sqlite`**, **`postgres`**, **`mongodb`** e **`none`**, carregando drivers externos sob demanda (sem pesar na instalação padrão).
 
-- **Replays em JSONL para treino de IA / depuração (`game-server`):**
-  ```shell
-  RECORD_BATTLES=1 REPLAYS_DIR=data/replays npm run server
-  ```
-  Ao final de cada batalha, salva uma linha JSON em `data/replays/battles-YYYY-MM-DD.jsonl` com os jogadores (`is_bot`), `<choices>`, todas as `<jogada>` e o resultado (`winner`, `rounds`, `reason`, `duration_ms`) — sem salvar chat privado nem IPs.
-- **Log persistente em arquivo (qualquer serviço):**
-  ```shell
-  LOG_FILE=data/logs/game-server.log LOG_FORMAT=json npm run server
-  ```
-  `LOG_FORMAT` aceita `text` (padrão, sem códigos ANSI) ou `json` (uma linha JSON por evento).
+No [.env.example](.env.example), o controle fica centralizado em:
+
+```env
+STORAGE_BACKEND=file
+#STORAGE_ACCOUNTS=file
+STORAGE_CHAT=none
+STORAGE_REPLAYS=none
+STORAGE_LOGS=none
+```
+
+- **Regra geral:** qualquer `STORAGE_*` (`ACCOUNTS`, `CHAT`, `REPLAYS`, `LOGS`) comentado ou omitido faz fallback automático para `STORAGE_BACKEND`. Use `=none` para desativar individualmente.
+- **No [.env.example](.env.example) padrão:** apenas contas ficam ativas (`data/accounts.json`); chat, replays e logs ficam `none`.
+- **Replays em JSONL (`STORAGE_REPLAYS=file`):** ao final de cada batalha, salva uma linha JSON em `data/replays/battles-YYYY-MM-DD.jsonl` com os jogadores (`is_bot`), `<choices>`, todas as `<jogada>` e o resultado (`winner`, `rounds`, `reason`, `duration_ms`) — sem salvar chat privado nem IPs.
+- **Histórico de chat (`STORAGE_CHAT=file`):** salva mensagens e recados em `data/chat/chat-YYYY-MM-DD.jsonl`.
+- **Logs em arquivo (`STORAGE_LOGS=file`):** salva em `data/logs/<serviço>.log` no formato `LOG_FORMAT=text` (sem ANSI) ou `json`.
+
+### Usando banco de dados
+
+```shell
+# SQLite (arquivo único; usa node:sqlite no Node 22.5+ ou better-sqlite3)
+STORAGE_BACKEND=sqlite SQLITE_FILE=data/thorvarium.sqlite npm run all
+
+# Postgres (aceita POSTGRES_URL ou DATABASE_URL)
+STORAGE_BACKEND=postgres DATABASE_URL=postgres://usuario:senha@host:5432/thorvarium npm run all
+
+# MongoDB
+STORAGE_BACKEND=mongodb MONGODB_URI=mongodb+srv://usuario:senha@cluster/thorvarium npm run all
+```
+
+> **Compatibilidade:** as variáveis antigas `RECORD_BATTLES` e `LOG_FILE` continuam sendo aceitas se passadas diretamente em scripts (por exemplo, `LOG_FILE=data/out.log` ativa logs em arquivo).
 
 ---
 

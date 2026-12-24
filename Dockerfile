@@ -14,4 +14,4 @@ USER node
 
 EXPOSE 8080 9000
 
-CMD ["node", "src/game-server/index.js"]
+CMD ["node", "src/all.js"]
