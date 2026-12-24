@@ -51,6 +51,17 @@ function load_config(env = process.env) {
     heartbeat_interval_ms: parse_positive_int(env.HEARTBEAT_INTERVAL_MS, 30000),
     heartbeat_timeout_ms: parse_positive_int(env.HEARTBEAT_TIMEOUT_MS, 90000),
     challenge_ttl_ms: parse_positive_int(env.CHALLENGE_TTL_MS, 60000),
+
+    // Log em arquivo, registro de batalhas, contas e MOTD
+    log_file: env.LOG_FILE || '',
+    log_format: env.LOG_FORMAT || 'text',
+    record_battles: parse_bool(env.RECORD_BATTLES, false),
+    replays_dir: env.REPLAYS_DIR || 'data/replays',
+    accounts_file: env.ACCOUNTS_FILE !== undefined ? env.ACCOUNTS_FILE : 'data/accounts.json',
+    identify_timeout_ms: parse_positive_int(env.IDENTIFY_TIMEOUT_MS, 30000),
+    motd_enabled: parse_bool(env.MOTD_ENABLED, true),
+    motd_delay_ms: env.MOTD_DELAY_MS !== undefined ? Math.max(0, Number.parseInt(String(env.MOTD_DELAY_MS), 10) || 0) : 300,
+    motd_text: env.MOTD_TEXT || '',
   });
 }
 

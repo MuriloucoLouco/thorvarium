@@ -29,6 +29,8 @@ function load_web_config(env = process.env) {
     banned_ips: env.BANNED_IPS
       ? String(env.BANNED_IPS).split(',').map((s) => s.trim()).filter(Boolean)
       : [],
+    log_file: env.LOG_FILE || '',
+    log_format: env.LOG_FORMAT || 'text',
     debug_mode: parse_bool(env.DEBUG_MODE, false),
   });
 }

@@ -11,6 +11,16 @@ services:
       MAX_CONNECTIONS_PER_IP: "${GAME_MAX_CONNECTIONS_PER_IP:-200}"
       BANNED_IPS: "${BANNED_IPS:-}"
       RESERVED_USERNAMES: "${RESERVED_USERNAMES:-admin,moderador,moderator,sistema,system}"
+      RECORD_BATTLES: "${RECORD_BATTLES:-0}"
+      REPLAYS_DIR: "/app/data/replays"
+      ACCOUNTS_FILE: "${ACCOUNTS_FILE:-/app/data/accounts.json}"
+      IDENTIFY_TIMEOUT_MS: "${IDENTIFY_TIMEOUT_MS:-30000}"
+      MOTD_ENABLED: "${MOTD_ENABLED:-1}"
+      MOTD_TEXT: "${MOTD_TEXT:-}"
+      LOG_FILE: "${GAME_LOG_FILE:-}"
+      LOG_FORMAT: "${LOG_FORMAT:-text}"
+    volumes:
+      - ./data:/app/data
     # Descomente abaixo se quiser expor a porta TCP direta (para Ruffle Desktop / Flash SA)
     # ports:
     #   - "9000:9000"
@@ -54,6 +64,6 @@ services:
     environment:
       HOST: "game-server"
       PORT: "9000"
-      BOTS_CONFIG: "${BOTS_CONFIG:-config/bots.andrezitos.json}"
+      BOTS_CONFIG: "${BOTS_CONFIG:-config/bots.json}"
     volumes:
       - ./config:/app/config:ro

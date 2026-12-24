@@ -3,6 +3,7 @@
 const { decode_hex, filter } = require('../../shared/tools.js');
 const { parse_message } = require('../chat.js');
 const responses = require('../responses.js');
+const { build_motd, handle_chat_command, mask_sensitive_command, clear_identify_timer } = require('../commands.js');
 const { safe_write } = require('../../shared/protocol/framing.js');
 const {
   build_exception,
@@ -45,6 +46,12 @@ function broadcast_exit(ctx, roomID, user) {
 
 function disconnect_user(ctx, user) {
   if (!user) return;
+  clear_identify_timer(user);
+  if (user.motd_timer) {
+    clearTimeout(user.motd_timer);
+    user.motd_timer = null;
+  }
+  const active_battle = ctx.store.get_battle_for_user(user.clientID);
   const removed = ctx.store.remove_user(user.clientID);
   if (!removed) return;
 
@@ -52,9 +59,21 @@ function disconnect_user(ctx, user) {
     broadcast_exit(ctx, removed.roomID, removed.user);
   }
   if (removed.opponent) {
+    if (active_battle && ctx.recorder) {
+      ctx.recorder.finish_battle(active_battle.id, {
+        reason: 'disconnect',
+        winner: removed.opponent.username,
+      });
+    }
+    if (ctx.stats) {
+      ctx.stats.record_win(removed.opponent, removed.user);
+    }
     ctx.logger.info(
       `Batalha encerrada por desconexão: ${ctx.logger.format_user(removed.user)} saiu, liberando ${ctx.logger.format_user(removed.opponent)}`
     );
+  }
+  if (ctx.stats) {
+    ctx.stats.remove_player(removed.user.username);
   }
 }
 
@@ -148,7 +167,67 @@ function handle_room_enter(ctx, xml, socket) {
     }
   }
 
-  return build_room_enter_accepted(msgID, user, room_users);
+  const accepted_xml = build_room_enter_accepted(msgID, user, room_users);
+  send(ctx, socket, accepted_xml);
+
+  const is_bot = user.username.toUpperCase().startsWith('[BOT]');
+  const should_send_motd = ctx.config.motd_enabled && !is_bot && !user.motd_sent;
+  const should_prompt_identify =
+    ctx.accounts && ctx.accounts.is_registered(user.username) && !user.authenticated && !user.identify_timer;
+
+  if (should_send_motd) {
+    user.motd_sent = true;
+  }
+
+  const send_welcome_messages = () => {
+    user.motd_timer = null;
+    if (!socket || socket.destroyed || user.roomID !== roomID) return;
+
+    if (should_send_motd) {
+      const motd_xml = build_room_action(user.username, roomID, build_motd(ctx, roomID));
+      if (motd_xml) {
+        ctx.logger.debug(`Enviando MOTD para ${ctx.logger.format_user(user)}`);
+        send(ctx, socket, motd_xml);
+      }
+    }
+
+    if (should_prompt_identify && !user.authenticated && !user.identify_timer) {
+      const secs = Math.max(1, Math.round(ctx.config.identify_timeout_ms / 1000));
+      const warn_xml = build_room_action(
+        user.username,
+        roomID,
+        `<font color="#FFCC00">Este nick e registrado. Digite <font color="#FFFFFF">/identify &lt;senha&gt;</font> em ${secs}s ou voce sera desconectado.</font><BR>`
+      );
+      if (warn_xml) {
+        send(ctx, socket, warn_xml);
+      }
+      user.identify_timer = setTimeout(() => {
+        user.identify_timer = null;
+        if (user.authenticated || !socket || socket.destroyed) return;
+        ctx.logger.warn(`Timeout de /identify para ${ctx.logger.format_user(user)}; desconectando.`);
+        const kick_xml = build_room_action(
+          user.username,
+          user.roomID || roomID,
+          '<font color="#FF6666">Tempo esgotado para /identify. Desconectando...</font><BR>'
+        );
+        if (kick_xml) send(ctx, socket, kick_xml);
+        socket.destroy();
+      }, ctx.config.identify_timeout_ms);
+      if (user.identify_timer.unref) user.identify_timer.unref();
+    }
+  };
+
+  if (should_send_motd || should_prompt_identify) {
+    const delay = ctx.config.motd_delay_ms ?? 300;
+    if (delay <= 0) {
+      send_welcome_messages();
+    } else {
+      user.motd_timer = setTimeout(send_welcome_messages, delay);
+      if (user.motd_timer.unref) user.motd_timer.unref();
+    }
+  }
+
+  return null;
 }
 
 function handle_room_exit(ctx, xml, socket) {
@@ -166,7 +245,13 @@ function handle_room_exit(ctx, xml, socket) {
   }
 
   ctx.store.leave_room(user.clientID);
-  ctx.store.end_battle_for_user(user.clientID);
+  const ended = ctx.store.end_battle_for_user(user.clientID);
+  if (ended && ctx.recorder) {
+    ctx.recorder.finish_battle(ended.battle.id, {
+      reason: 'room_exit',
+      winner: ended.opponent ? ended.opponent.username : null,
+    });
+  }
   ctx.store.clear_challenges_for_user(user.clientID);
 
   const room_users = ctx.store.get_room_users(roomID);
@@ -193,7 +278,16 @@ function interpret_command(ctx, action) {
 
   if (action.command === 'afinou') {
     if (store.is_in_battle_with(user.clientID, action.target.clientID)) {
-      store.end_battle_for_user(user.clientID);
+      const ended = store.end_battle_for_user(user.clientID);
+      if (ended && ctx.recorder) {
+        ctx.recorder.finish_battle(ended.battle.id, {
+          reason: 'afinou',
+          winner: action.target.username,
+        });
+      }
+      if (ended && ctx.stats) {
+        ctx.stats.record_win(action.target, user);
+      }
     } else {
       store.remove_challenge(action.target.clientID, user.clientID);
     }
@@ -207,6 +301,14 @@ function interpret_command(ctx, action) {
   }
 
   // sendchoices / sendmoves
+  const battle = store.get_battle_for_user(user.clientID);
+  if (battle && ctx.recorder) {
+    if (action.command === 'sendchoices') {
+      ctx.recorder.record_choices(battle.id, user.username, action.parameters);
+    } else if (action.command === 'sendmoves') {
+      ctx.recorder.record_moves(battle.id, user.username, action.parameters);
+    }
+  }
   return `/system/${action.command}:${action.parameters}`;
 }
 
@@ -215,7 +317,10 @@ function interpret_privmsg(ctx, action) {
   const { store, logger } = ctx;
 
   if (action.data === 'accepted') {
-    store.start_battle(action.target.clientID, user.clientID);
+    const battle = store.start_battle(action.target.clientID, user.clientID);
+    if (battle && ctx.recorder) {
+      ctx.recorder.start_battle(battle, action.target, user, user.roomID);
+    }
     logger.info(`[${user.roomID}] Desafio aceito: ${logger.format_user(user)} para ${logger.format_user(action.target)}`);
     return responses.accepted(user);
   }
@@ -245,19 +350,45 @@ function interpret_broadcast(ctx, action) {
   }
 
   if (action.data === 'battle_won') {
-    store.end_battle_for_user(user.clientID);
+    const ended = store.end_battle_for_user(user.clientID);
+    if (ended && ctx.recorder) {
+      ctx.recorder.finish_battle(ended.battle.id, {
+        reason: 'battle_won',
+        winner: user.username,
+        rounds: action.rounds,
+      });
+    }
+    if (ended && ctx.stats) {
+      ctx.stats.record_win(user, action.opponent);
+    }
     logger.info(`[${user.roomID}] Broadcast: ${logger.format_user(user)} derrotou ${logger.format_user(action.opponent)} (${action.rounds} rounds)`);
     return responses.battle_won(user, action.opponent, action.rounds);
   }
 
   if (action.data === 'battle_draw') {
-    store.end_battle_for_user(user.clientID);
+    const ended = store.end_battle_for_user(user.clientID);
+    if (ended && ctx.recorder) {
+      ctx.recorder.finish_battle(ended.battle.id, {
+        reason: 'battle_draw',
+        winner: null,
+        rounds: action.rounds,
+      });
+    }
+    if (ended && ctx.stats) {
+      ctx.stats.record_draw(user, action.opponent);
+    }
     logger.info(`[${user.roomID}] Broadcast: ${logger.format_user(user)} e ${logger.format_user(action.opponent)} empataram (${action.rounds} rounds)`);
     return responses.battle_draw(user, action.opponent, action.rounds);
   }
 
   if (action.data === 'backtochat') {
-    store.end_battle_for_user(user.clientID);
+    const ended = store.end_battle_for_user(user.clientID);
+    if (ended && ctx.recorder) {
+      ctx.recorder.finish_battle(ended.battle.id, {
+        reason: 'backtochat',
+        winner: null,
+      });
+    }
     logger.info(`[${user.roomID}] Broadcast: ${logger.format_user(user)} voltou para a sala.`);
     return responses.backtochat(user);
   }
@@ -315,6 +446,25 @@ function handle_room_action(ctx, xml, socket) {
   if (is_rate_limited && !ctx.moderation.allow_chat(socket)) {
     ctx.logger.warn(`[${user.roomID}] Rate limit excedido por ${ctx.logger.format_user(user)}`);
     return build_exception(0, 'Muitas mensagens em pouco tempo. Aguarde um instante.', 'rate_limit');
+  }
+
+  // Comandos de chat iniciados por "/"
+  if (action.kind === 'chat' && action.data.startsWith('/')) {
+    const cmd_res = handle_chat_command(ctx, user, room_users, action.data);
+    if (cmd_res) {
+      ctx.logger.info(`[${user.roomID}] Comando de ${ctx.logger.format_user(user)}: ${mask_sensitive_command(action.data)}`);
+      for (const item of cmd_res.messages) {
+        const cmd_xml = build_room_action(user.username, roomID, item.text);
+        if (!cmd_xml) continue;
+        for (const target of item.targets) {
+          send(ctx, target.socket, cmd_xml);
+        }
+      }
+      if (cmd_res.kick_target && cmd_res.kick_target.socket && !cmd_res.kick_target.socket.destroyed) {
+        cmd_res.kick_target.socket.destroy();
+      }
+      return null;
+    }
   }
 
   const response_message = interpret_action(ctx, action);

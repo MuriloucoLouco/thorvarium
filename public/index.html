@@ -17,17 +17,15 @@
       overflow: hidden;
     }
     #game {
-      width: 100vw;
-      height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      width: min(100vw, calc(100vh * 700 / 550));
+      height: min(100vh, calc(100vw * 550 / 700));
+      overflow: hidden;
+      background: #000;
     }
     ruffle-player {
+      display: block;
       width: 100%;
       height: 100%;
-      max-width: 100vw;
-      max-height: 100vh;
     }
   </style>
 </head>
@@ -40,6 +38,8 @@
       autoplay: 'on',
       unmuteOverlay: 'visible',
       backgroundColor: '#000000',
+      letterbox: 'on',
+      scale: 'showAll',
       socketProxy: [
         {
           host: '127.0.0.1',
@@ -55,7 +55,7 @@
       const ruffle = window.RufflePlayer.newest();
       const player = ruffle.createPlayer();
       document.getElementById('game').appendChild(player);
-      player.load('/swf/thorvarium2.swf');
+      player.load('/swf/thorvarium2.swf?v=2');
     });
   </script>
 </body>

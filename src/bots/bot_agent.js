@@ -25,14 +25,12 @@ const CHAT_REPLIES = Object.freeze([
   'Minha esquadra esta aquecendo os motores!',
   'Bora uma partida? Clica no meu nome e desafia!',
   'Sistemas online e torpedos carregados.',
-  'ganhava mas saia sangrando. desafia ai',
 ]);
 
 const BATTLE_OPENERS = Object.freeze([
   'Boa sorte, comandante!',
   'Que venca a melhor esquadra!',
   'Sensores travados. Vamos comecar!',
-  'ganhava mas saia sangrando',
 ]);
 
 const BATTLE_TAUNTS = Object.freeze([
@@ -46,7 +44,6 @@ const BATTLE_KILL_LINES = Object.freeze([
   'Alvo neutralizado!',
   'Menos uma nave no radar!',
   'Impacto direto confirmado!',
-  'saiu sangrando ne',
 ]);
 
 function pick(arr, rng) {

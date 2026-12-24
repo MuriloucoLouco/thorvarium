@@ -3,5 +3,6 @@
 node_modules
 tests
 swf/original
+data
 *.md
 .env

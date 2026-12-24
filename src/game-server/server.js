@@ -5,6 +5,9 @@ const { load_config } = require('./config.js');
 const { create_logger } = require('../shared/logger.js');
 const { create_store } = require('./state/store.js');
 const { create_moderation } = require('./services/moderation.js');
+const { create_battle_recorder } = require('./services/recorder.js');
+const { create_accounts_service } = require('./services/accounts.js');
+const { create_stats_service } = require('./services/stats.js');
 const { create_socket_framer, safe_write } = require('../shared/protocol/framing.js');
 const { load_policy_xml, parse_xml_message, build_exception, build_heartbeat } = require('../shared/protocol/xml.js');
 const { create_router } = require('./handlers/router.js');
@@ -109,7 +112,23 @@ function create_server(overrides = {}) {
   const logger = create_logger({
     debug_mode: config.debug_mode,
     silent: Boolean(overrides.silent),
+    log_file: config.log_file,
+    log_format: config.log_format,
+    service: 'game-server',
   });
+
+  const recorder = create_battle_recorder({
+    enabled: config.record_battles,
+    dir: config.replays_dir,
+    logger,
+  });
+
+  const accounts = create_accounts_service({
+    accounts_file: config.accounts_file,
+    logger,
+  });
+
+  const stats = create_stats_service({ accounts });
 
   const store = create_store({
     max_users: config.max_users,
@@ -129,7 +148,7 @@ function create_server(overrides = {}) {
   });
 
   const policy_xml = load_policy_xml(overrides.policy_path);
-  const router = create_router({ store, moderation, config, logger, policy_xml });
+  const router = create_router({ store, moderation, recorder, accounts, stats, config, logger, policy_xml });
 
   const ctx = {
     config,
@@ -170,10 +189,14 @@ function create_server(overrides = {}) {
       }
       ctx.sockets.clear();
       if (!server.listening) {
+        logger.close();
         resolve();
         return;
       }
-      server.close(() => resolve());
+      server.close(() => {
+        logger.close();
+        resolve();
+      });
     });
   }
 
@@ -181,6 +204,8 @@ function create_server(overrides = {}) {
     server,
     store,
     moderation,
+    accounts,
+    stats,
     config,
     start,
     stop,

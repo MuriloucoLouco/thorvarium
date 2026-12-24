@@ -483,6 +483,45 @@ function apply_recado_newline_fix(tags) {
   return any_changed;
 }
 
+// Remove o `chatbox = ""` no frame `chatroom` do thorvarium2.swf (bug do SWF original
+// que apaga "Bem vindo a sala: Thorvarium2" e o MOTD ao final da animação da porta).
+function apply_chatbox_preserve_fix(tags) {
+  for (let tag_index = 0; tag_index < tags.length; tag_index += 1) {
+    const tag = tags[tag_index];
+    if (tag.code !== TAG_DO_ACTION || tag.data[0] !== ACTION_CONSTANT_POOL) continue;
+
+    const pool_len = tag.data.readUInt16LE(1);
+    const pool_end = 3 + pool_len;
+    const pool = parse_pool(tag.data.subarray(3, pool_end));
+    if (!pool.includes('estoujogando') || !pool.includes('chatbox') || !pool.includes('')) continue;
+
+    const chatbox_idx = pool.indexOf('chatbox');
+    const empty_idx = pool.indexOf('');
+    if (chatbox_idx > 0xff || empty_idx > 0xff) continue;
+
+    // Padrão final: PUSH 'chatbox', ''; SETVAR; END
+    const target_tail = Buffer.from([
+      ACTION_PUSH, 0x04, 0x00, 0x08, chatbox_idx, 0x08, empty_idx,
+      ACTION_SET_VARIABLE,
+      ACTION_END,
+    ]);
+
+    if (tag.data.length > target_tail.length && tag.data.subarray(-target_tail.length).equals(target_tail)) {
+      const new_data = Buffer.concat([
+        tag.data.subarray(0, tag.data.length - target_tail.length),
+        Buffer.from([ACTION_END]),
+      ]);
+      tags[tag_index] = {
+        code: TAG_DO_ACTION,
+        data: new_data,
+        long_header: new_data.length >= 0x3f,
+      };
+      return true;
+    }
+  }
+  return false;
+}
+
 function patch_swf(buffer, { host, port } = {}) {
   if (typeof host !== 'string' || host.length === 0 || host.includes('\0')) {
     throw new Error('Host inválido.');
@@ -516,6 +555,7 @@ function patch_swf(buffer, { host, port } = {}) {
   const ruffle_fixed = apply_ruffle_fix(swf.tags);
   apply_text_fixes(swf.tags);
   apply_recado_newline_fix(swf.tags);
+  apply_chatbox_preserve_fix(swf.tags);
 
   // Garante FileAttributes com UseNetwork = 1 para o Flash Player permitir rede local
   const attr_idx = swf.tags.findIndex((t) => t.code === TAG_FILE_ATTRIBUTES);

@@ -111,6 +111,7 @@ describe('Integração TCP do servidor Thorvarium', () => {
       silent: true,
       max_connections_per_ip: 5,
       trusted_proxy_ips: [],
+      motd_enabled: false,
       max_packet_bytes: 1024,
       chat_rate_limit_max: 3,
       chat_rate_limit_window_ms: 5000,

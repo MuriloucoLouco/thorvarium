@@ -51,7 +51,7 @@ Para subir os 3 serviços (`game-server`, `web` e `bots`) juntos:
 docker compose up --build -d
 ```
 
-Por padrão o serviço `web` fica acessível em **http://127.0.0.1:8080** e os bots sobem com `config/bots.andrezitos.json` (editável via `BOTS_CONFIG` ou `.env`).
+Por padrão o serviço `web` fica acessível em **http://127.0.0.1:8080** e os bots sobem com `config/bots.json` (editável via `BOTS_CONFIG` ou `.env`).
 
 ---
 
@@ -130,6 +130,43 @@ Exemplo:
 ```shell
 npm run patch -- swf/original/thorvarium2.swf 127.0.0.1 9000 swf/patched/thorvarium2.swf
 ```
+
+---
+
+## Comandos de Chat e Banner (MOTD)
+
+Ao entrar na sala, o servidor exibe automaticamente um **banner MOTD** com a quantidade de pilotos/bots online e batalhas em andamento (configurável por `MOTD_ENABLED` e `MOTD_TEXT`).
+
+Comandos disponíveis direto no chat da sala:
+
+- `/help` — lista todos os comandos
+- `/motd` — reexibe o banner da sala
+- `/me <ação>` — ação em terceira pessoa na sala (estilo IRC/Brasnet)
+- `/w <nick> <msg>` (ou `/msg`) — mensagem privada (sussurro)
+- `/who` — lista pilotos online e batalhas em andamento
+- `/whois [nick]` — mostra tipo, tempo online, status e estatísticas (persistentes para nicks registrados, da sessão para visitantes)
+- `/rank` (ou `/top`) — Top 5 pilotos por vitórias
+- `/roll [N]` (ou `/dado`) — rola um dado de `1` a `N` (padrão `100`)
+- `/register <senha>` — registra seu nick com senha (`scrypt`) e torna suas estatísticas persistentes em `data/accounts.json` por padrão (use `ACCOUNTS_FILE=` vazio para desativar)
+- `/identify <senha>` — autentica um nick registrado (prazo de `30s` ao entrar na sala, senão o servidor desconecta)
+- `/ghost <nick> <senha>` — desconecta quem estiver usando seu nick registrado para você reconectar com ele
+
+---
+
+## Registro de Batalhas e Logs em Arquivo (opcional)
+
+Ambos vêm desativados por padrão e podem ser ativados por variáveis de ambiente (veja [.env.example](.env.example)):
+
+- **Replays em JSONL para treino de IA / depuração (`game-server`):**
+  ```shell
+  RECORD_BATTLES=1 REPLAYS_DIR=data/replays npm run server
+  ```
+  Ao final de cada batalha, salva uma linha JSON em `data/replays/battles-YYYY-MM-DD.jsonl` com os jogadores (`is_bot`), `<choices>`, todas as `<jogada>` e o resultado (`winner`, `rounds`, `reason`, `duration_ms`) — sem salvar chat privado nem IPs.
+- **Log persistente em arquivo (qualquer serviço):**
+  ```shell
+  LOG_FILE=data/logs/game-server.log LOG_FORMAT=json npm run server
+  ```
+  `LOG_FORMAT` aceita `text` (padrão, sem códigos ANSI) ou `json` (uma linha JSON por evento).
 
 ---
 

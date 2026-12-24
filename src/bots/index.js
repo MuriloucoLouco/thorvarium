@@ -4,6 +4,7 @@
 const { parseArgs } = require('node:util');
 const { DEFAULT_CONFIG_PATH, load_bots_config } = require('./config.js');
 const { BotManager } = require('./manager.js');
+const { create_logger } = require('../shared/logger.js');
 
 function print_help() {
   console.log(`
@@ -63,17 +64,24 @@ function main(argv = process.argv.slice(2)) {
     return;
   }
 
+  const logger = create_logger({
+    log_file: process.env.LOG_FILE || '',
+    log_format: process.env.LOG_FORMAT || 'text',
+    service: 'bots',
+  });
+
   const manager = new BotManager(config, {
-    logger: (line) => console.log(`${new Date().toISOString()} ${line}`),
+    logger: (line) => logger.info(line),
   });
 
   const summary = config.bots.map((b) => `${b.name}(${b.difficulty})`).join(', ');
-  console.log(`Iniciando ${config.bots.length} bot(s) em ${config.server.host}:${config.server.port}: ${summary}`);
+  logger.info(`Iniciando ${config.bots.length} bot(s) em ${config.server.host}:${config.server.port}: ${summary}`);
   manager.start();
 
   function shutdown(signal) {
-    console.log(`\nRecebido ${signal}, desconectando bot(s)...`);
+    logger.info(`Recebido ${signal}, desconectando bot(s)...`);
     manager.stop();
+    logger.close();
     process.exit(0);
   }
 

@@ -42,7 +42,7 @@ function serve_file(res, file_path) {
     res.writeHead(200, {
       'Content-Type': content_type,
       'Content-Length': stat.size,
-      'Cache-Control': ext === '.swf' || ext === '.wasm' ? 'public, max-age=86400' : 'no-cache',
+      'Cache-Control': ext === '.wasm' ? 'public, max-age=86400' : 'no-cache',
     });
 
     const stream = fs.createReadStream(file_path);
@@ -61,6 +61,9 @@ function create_web_server(overrides = {}) {
   const logger = create_logger({
     debug_mode: config.debug_mode,
     silent: Boolean(overrides.silent),
+    log_file: config.log_file,
+    log_format: config.log_format,
+    service: 'web',
   });
 
   const public_dir = overrides.public_dir || path.resolve(__dirname, '../../public');
@@ -170,10 +173,14 @@ function create_web_server(overrides = {}) {
     return new Promise((resolve) => {
       ws_proxy.close_all();
       if (!server.listening) {
+        logger.close();
         resolve();
         return;
       }
-      server.close(() => resolve());
+      server.close(() => {
+        logger.close();
+        resolve();
+      });
     });
   }
 
