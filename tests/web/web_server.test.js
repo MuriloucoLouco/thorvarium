@@ -405,4 +405,65 @@ describe('web: servidor HTTP simples + proxy WebSocket para Ruffle', () => {
       await game.stop();
     }
   });
+
+  it('limpa usuário imediatamente no game-server quando o cliente WS encerra TCP sem frame Close (half-open)', async () => {
+    const game = create_server({ host: '127.0.0.1', port: 0, silent: true });
+    const game_addr = await game.start();
+    const web = create_web_server({
+      host: '127.0.0.1',
+      port: 0,
+      game_host: '127.0.0.1',
+      game_port: game_addr.port,
+      silent: true,
+    });
+    const web_addr = await web.start();
+
+    let sock = null;
+    try {
+      const key = crypto.randomBytes(16).toString('base64');
+      await new Promise((resolve, reject) => {
+        sock = net.createConnection({ host: '127.0.0.1', port: web_addr.port });
+        let upgraded = false;
+        let buf = Buffer.alloc(0);
+
+        sock.on('connect', () => {
+          sock.write(
+            'GET /ws HTTP/1.1\r\n' +
+            `Host: 127.0.0.1:${web_addr.port}\r\n` +
+            'Upgrade: websocket\r\n' +
+            'Connection: Upgrade\r\n' +
+            `Sec-WebSocket-Key: ${key}\r\n` +
+            'Sec-WebSocket-Version: 13\r\n\r\n'
+          );
+        });
+
+        sock.on('data', (chunk) => {
+          buf = Buffer.concat([buf, chunk]);
+          if (!upgraded) {
+            const hdr_end = buf.indexOf('\r\n\r\n');
+            if (hdr_end === -1) return;
+            upgraded = true;
+            buf = buf.subarray(hdr_end + 4);
+            const login = `<System.Login msgID="1"><Username>${encode_text('AbruptUser')}</Username></System.Login>\0`;
+            sock.write(build_masked_client_frame(Buffer.from(login, 'latin1')));
+          }
+          const payload = decode_first_server_frame(buf);
+          if (payload && payload.toString('latin1').includes('<Accepted')) {
+            resolve();
+          }
+        });
+
+        sock.on('error', reject);
+      });
+
+      assert.ok(game.store.get_user_by_username('AbruptUser'));
+      sock.destroy();
+      await new Promise((r) => setTimeout(r, 80));
+      assert.equal(game.store.get_user_by_username('AbruptUser'), null);
+    } finally {
+      if (sock) sock.destroy();
+      await web.stop();
+      await game.stop();
+    }
+  });
 });

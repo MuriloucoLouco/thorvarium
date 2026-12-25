@@ -370,6 +370,7 @@ function create_ws_proxy({
       process_ws_buffer();
     });
 
+    ws_socket.on('end', () => cleanup());
     ws_socket.on('error', () => cleanup());
     ws_socket.on('close', () => cleanup());
   }
