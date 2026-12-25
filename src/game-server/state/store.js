@@ -290,7 +290,16 @@ function get_stats(state) {
   };
 }
 
-function create_store({ max_users = 99999, challenge_ttl_ms = 60000 } = {}) {
+function set_next_battle_id(state, next_id) {
+  const parsed = Number.parseInt(String(next_id), 10);
+  if (Number.isFinite(parsed) && parsed > state.next_battle_id) {
+    state.next_battle_id = parsed;
+  }
+  return state.next_battle_id;
+}
+
+function create_store({ max_users = 99999, challenge_ttl_ms = 60000, initial_battle_id = 1 } = {}) {
+  const parsed_initial = Number.parseInt(String(initial_battle_id), 10);
   const state = {
     max_users,
     challenge_ttl_ms,
@@ -301,7 +310,7 @@ function create_store({ max_users = 99999, challenge_ttl_ms = 60000 } = {}) {
     challenges: new Map(), // `${from_id}:${to_id}` -> { from_id, to_id, created_at, expires_at }
     battles: new Map(), // battle_id -> { id, p1, p2, started_at }
     battle_id_by_user_id: new Map(), // clientID -> battle_id
-    next_battle_id: 1,
+    next_battle_id: Number.isFinite(parsed_initial) && parsed_initial >= 1 ? parsed_initial : 1,
   };
 
   return {
@@ -321,6 +330,7 @@ function create_store({ max_users = 99999, challenge_ttl_ms = 60000 } = {}) {
     has_challenge: (from_id, to_id, now) => has_challenge(state, from_id, to_id, now),
     remove_challenge: (from_id, to_id) => remove_challenge(state, from_id, to_id),
     clear_challenges_for_user: (clientID) => clear_challenges_for_user(state, clientID),
+    set_next_battle_id: (next_id) => set_next_battle_id(state, next_id),
     start_battle: (p1_id, p2_id, now) => start_battle(state, p1_id, p2_id, now),
     get_battle_for_user: (clientID) => get_battle_for_user(state, clientID),
     get_opponent: (clientID) => get_opponent(state, clientID),

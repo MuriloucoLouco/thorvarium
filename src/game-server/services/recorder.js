@@ -89,6 +89,9 @@ function create_battle_recorder({ enabled = false, dir = 'data/replays', storage
     active.delete(battle_id);
 
     const now = Date.now();
+    const resolved_rounds = Number.isInteger(rounds) && rounds >= 0
+      ? rounds
+      : Math.ceil(rec.moves.length / 2);
     const record = {
       version: rec.version,
       battle_id: rec.battle_id,
@@ -103,7 +106,7 @@ function create_battle_recorder({ enabled = false, dir = 'data/replays', storage
       result: {
         reason: reason || 'unknown',
         winner,
-        rounds,
+        rounds: resolved_rounds,
       },
     };
 

@@ -61,6 +61,7 @@ function create_sqlite_adapter(config = {}, { sqlite_db = null } = {}) {
         rounds INTEGER,
         payload TEXT NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS idx_battle_replays_battle_id ON battle_replays (battle_id);
       CREATE TABLE IF NOT EXISTS server_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ts TEXT NOT NULL,
@@ -91,6 +92,7 @@ function create_sqlite_adapter(config = {}, { sqlite_db = null } = {}) {
         INSERT INTO battle_replays (battle_id, room_id, started_at, ended_at, duration_ms, winner, reason, rounds, payload)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `),
+      max_battle_id: db.prepare('SELECT COALESCE(MAX(battle_id), 0) AS max_id FROM battle_replays'),
       insert_log: db.prepare(`
         INSERT INTO server_logs (ts, level, service, msg, extra)
         VALUES (?, ?, ?, ?, ?)
@@ -182,6 +184,19 @@ function create_sqlite_adapter(config = {}, { sqlite_db = null } = {}) {
             JSON.stringify(record)
           );
         });
+      },
+      async get_last_battle_id() {
+        ensure_init();
+        try {
+          const row = typeof stmts.max_battle_id.get === 'function'
+            ? stmts.max_battle_id.get()
+            : (typeof stmts.max_battle_id.all === 'function' ? stmts.max_battle_id.all()[0] : null);
+          const max_id = Number(row && row.max_id);
+          return Number.isFinite(max_id) && max_id > 0 ? max_id : 0;
+        } catch (err) {
+          process.stderr.write(`[storage:sqlite] Falha em replays.get_last_battle_id: ${err.message}\n`);
+          return 0;
+        }
       },
       async flush() {},
     },

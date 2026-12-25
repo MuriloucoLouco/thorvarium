@@ -164,6 +164,33 @@ function create_file_adapter(config = {}, { logger = null } = {}) {
           process.stderr.write(`[storage:file] Falha ao gravar replay: ${err.message}\n`);
         }
       },
+      async get_last_battle_id() {
+        if (!fs.existsSync(resolved_replays_dir)) {
+          return 0;
+        }
+        let max_id = 0;
+        try {
+          const files = fs.readdirSync(resolved_replays_dir)
+            .filter((f) => f.startsWith('battles-') && f.endsWith('.jsonl'));
+          for (const file of files) {
+            const content = fs.readFileSync(path.join(resolved_replays_dir, file), 'utf8');
+            for (const line of content.split('\n')) {
+              const trimmed = line.trim();
+              if (!trimmed) continue;
+              try {
+                const parsed = JSON.parse(trimmed);
+                const bid = Number(parsed && parsed.battle_id);
+                if (Number.isFinite(bid) && bid > max_id) {
+                  max_id = bid;
+                }
+              } catch (_) {}
+            }
+          }
+        } catch (err) {
+          process.stderr.write(`[storage:file] Falha ao ler último battle_id: ${err.message}\n`);
+        }
+        return max_id;
+      },
       async flush() {},
     },
     logs: {

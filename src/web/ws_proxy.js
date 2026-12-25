@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const net = require('node:net');
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const FFDK_HEARTBEAT_FRAME = Buffer.from('<System.Heartbeat/>\0', 'latin1');
 
 function build_ws_frame(opcode, payload) {
   const data = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || '');
@@ -33,7 +34,10 @@ function get_client_ip(req, trust_proxy) {
   if (trust_proxy) {
     const xff = req.headers['x-forwarded-for'];
     if (typeof xff === 'string' && xff.trim().length > 0) {
-      return xff.split(',')[0].trim();
+      const parts = xff.split(',').map((p) => p.trim()).filter(Boolean);
+      if (parts.length > 0) {
+        return parts[parts.length - 1];
+      }
     }
   }
   return req.socket.remoteAddress || 'unknown';
@@ -95,6 +99,7 @@ function create_ws_proxy({
   game_port,
   max_connections_per_ip = 10,
   max_frame_bytes = 128 * 1024,
+  max_write_queue_bytes = 256 * 1024,
   ping_interval_ms = 25000,
   trust_proxy = false,
   allowed_origins = null,
@@ -198,18 +203,33 @@ function create_ws_proxy({
 
     // Bufferiza frames enviados pelo cliente antes da conexão TCP concluir
     const pending_tcp_writes = [];
+    let pending_tcp_bytes = 0;
     let tcp_ready = false;
+    let last_tcp_byte_was_null = true;
 
     function forward_to_tcp(buf) {
       if (closed || buf.length === 0) {
         return;
       }
       if (!tcp_ready) {
+        if (pending_tcp_bytes + buf.length > max_frame_bytes) {
+          logger.warn(`Buffer pré-conexão TCP excedeu limite (${pending_tcp_bytes + buf.length} bytes) de ${ip}`);
+          cleanup();
+          return;
+        }
         pending_tcp_writes.push(buf);
+        pending_tcp_bytes += buf.length;
+        last_tcp_byte_was_null = buf[buf.length - 1] === 0;
         return;
       }
       if (!tcp_socket.destroyed && tcp_socket.writable) {
+        if (tcp_socket.writableLength > max_write_queue_bytes) {
+          logger.warn(`Fila de escrita TCP excedeu limite para ${ip}`);
+          cleanup();
+          return;
+        }
         tcp_socket.write(buf);
+        last_tcp_byte_was_null = buf[buf.length - 1] === 0;
       }
     }
 
@@ -221,10 +241,16 @@ function create_ws_proxy({
         }
       }
       pending_tcp_writes.length = 0;
+      pending_tcp_bytes = 0;
     });
 
     tcp_socket.on('data', (chunk) => {
       if (closed || ws_socket.destroyed || !ws_socket.writable) {
+        return;
+      }
+      if (ws_socket.writableLength > max_write_queue_bytes) {
+        logger.warn(`Fila de escrita WS excedeu limite (cliente lento) para ${ip}`);
+        cleanup();
         return;
       }
       ws_socket.write(build_ws_frame(0x02, chunk));
@@ -310,6 +336,11 @@ function create_ws_proxy({
           continue;
         }
         if (opcode === 0x0a) {
+          // Navegador respondeu Pong (mesmo com aba em segundo plano e Ruffle pausado):
+          // renova o heartbeat FFDK no game-server se não houver pacote XML pela metade.
+          if (tcp_ready && last_tcp_byte_was_null) {
+            forward_to_tcp(FFDK_HEARTBEAT_FRAME);
+          }
           continue;
         }
         if (opcode === 0x00 || opcode === 0x01 || opcode === 0x02) {
@@ -324,6 +355,11 @@ function create_ws_proxy({
 
     ws_socket.on('data', (chunk) => {
       if (closed) {
+        return;
+      }
+      if (ws_buffer.length + chunk.length > max_frame_bytes * 2) {
+        logger.warn(`Buffer WS excedeu limite (${ws_buffer.length + chunk.length} bytes) de ${ip}`);
+        cleanup();
         return;
       }
       if (ws_buffer.length === 0) {

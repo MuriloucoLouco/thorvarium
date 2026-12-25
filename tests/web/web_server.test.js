@@ -291,4 +291,118 @@ describe('web: servidor HTTP simples + proxy WebSocket para Ruffle', () => {
       await web.stop();
     }
   });
+
+  it('usa o último IP de X-Forwarded-For quando trust_proxy=true (evita spoof de IP banido)', async () => {
+    const web = create_web_server({
+      host: '127.0.0.1',
+      port: 0,
+      trust_proxy: true,
+      banned_ips: ['203.0.113.9'],
+      silent: true,
+    });
+    const addr = await web.start();
+    try {
+      const status_line = await new Promise((resolve, reject) => {
+        const sock = net.createConnection({ host: '127.0.0.1', port: addr.port });
+        sock.on('connect', () => {
+          sock.write(
+            'GET /ws HTTP/1.1\r\n' +
+            `Host: 127.0.0.1:${addr.port}\r\n` +
+            'X-Forwarded-For: 1.2.3.4, 203.0.113.9\r\n' +
+            'Upgrade: websocket\r\n' +
+            'Connection: Upgrade\r\n' +
+            `Sec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}\r\n` +
+            'Sec-WebSocket-Version: 13\r\n\r\n'
+          );
+        });
+        sock.on('data', (chunk) => {
+          resolve(chunk.toString('utf8').split('\r\n')[0]);
+          sock.destroy();
+        });
+        sock.on('error', reject);
+      });
+      assert.equal(status_line, 'HTTP/1.1 403 Forbidden');
+    } finally {
+      await web.stop();
+    }
+  });
+
+  it('converte WS Pong do navegador em <System.Heartbeat/> no game-server (evita timeout em aba em segundo plano)', async () => {
+    const game = create_server({
+      host: '127.0.0.1',
+      port: 0,
+      heartbeat_interval_ms: 60000,
+      heartbeat_timeout_ms: 150,
+      silent: true,
+    });
+    const game_addr = await game.start();
+    const web = create_web_server({
+      host: '127.0.0.1',
+      port: 0,
+      game_host: '127.0.0.1',
+      game_port: game_addr.port,
+      silent: true,
+    });
+    const web_addr = await web.start();
+
+    let sock = null;
+    try {
+      const key = crypto.randomBytes(16).toString('base64');
+      await new Promise((resolve, reject) => {
+        sock = net.createConnection({ host: '127.0.0.1', port: web_addr.port });
+        let upgraded = false;
+        let buf = Buffer.alloc(0);
+
+        sock.on('connect', () => {
+          sock.write(
+            'GET /ws HTTP/1.1\r\n' +
+            `Host: 127.0.0.1:${web_addr.port}\r\n` +
+            'Upgrade: websocket\r\n' +
+            'Connection: Upgrade\r\n' +
+            `Sec-WebSocket-Key: ${key}\r\n` +
+            'Sec-WebSocket-Version: 13\r\n\r\n'
+          );
+        });
+
+        sock.on('data', (chunk) => {
+          buf = Buffer.concat([buf, chunk]);
+          if (!upgraded) {
+            const hdr_end = buf.indexOf('\r\n\r\n');
+            if (hdr_end === -1) return;
+            upgraded = true;
+            buf = buf.subarray(hdr_end + 4);
+            const login = `<System.Login msgID="1"><Username>${encode_text('BgPlayer')}</Username></System.Login>\0`;
+            sock.write(build_masked_client_frame(Buffer.from(login, 'latin1')));
+          }
+          const payload = decode_first_server_frame(buf);
+          if (payload && payload.toString('latin1').includes('<Accepted')) {
+            resolve();
+          }
+        });
+
+        sock.on('error', reject);
+      });
+
+      assert.ok(game.store.get_user_by_username('BgPlayer'));
+
+      // Aguarda 100ms e envia WS Pong (opcode 0x0a) simulando aba em segundo plano
+      await new Promise((r) => setTimeout(r, 100));
+      sock.write(build_masked_client_frame(Buffer.alloc(0), 0x0a));
+      await new Promise((r) => setTimeout(r, 80));
+
+      // 180ms após o login (> 150ms), mas apenas ~80ms após o Pong: deve continuar conectado
+      game.run_heartbeat_tick(Date.now());
+      await new Promise((r) => setTimeout(r, 30));
+      assert.ok(game.store.get_user_by_username('BgPlayer'));
+
+      // Sem novos Pongs e com tempo avançado além do timeout: desconecta normalmente
+      game.run_heartbeat_tick(Date.now() + 500);
+      await new Promise((r) => setTimeout(r, 40));
+      assert.equal(game.store.get_user_by_username('BgPlayer'), null);
+    } finally {
+      if (sock) sock.destroy();
+      await web.stop();
+      await game.stop();
+    }
+  });
 });

@@ -17,6 +17,9 @@ function create_none_adapter() {
     },
     replays: {
       save() {},
+      async get_last_battle_id() {
+        return 0;
+      },
       async flush() {},
     },
     logs: {

@@ -52,7 +52,7 @@ Depois de subir o servidor do jogo e o servidor web, abra **http://127.0.0.1:808
 > ruffle --tcp-connections allow swf/patched/thorvarium2.swf
 > ```
 
-As variáveis de ambiente suportadas (incluindo moderação com `BANNED_IPS` e `RESERVED_USERNAMES`) estão documentadas em [.env.example](.env.example).
+As variáveis de ambiente suportadas (incluindo moderação com `BANNED_IPS`, `RESERVED_USERNAMES` e limites de `/register`/`/identify`/`/ghost`) estão documentadas em [.env.example](.env.example).
 
 ### Rodando com Docker
 

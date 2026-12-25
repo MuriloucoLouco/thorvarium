@@ -131,7 +131,16 @@ function handle_authoritative_violation(
   return abort_battle_with_reason(ctx, battle, offender, opponent, code, reason);
 }
 
+function get_engine_rounds(ctx, battle_id) {
+  const entry = battle_id && ctx.battle_engines ? ctx.battle_engines.get(battle_id) : null;
+  if (entry && entry.engine && Number.isInteger(entry.engine.round) && entry.engine.round > 0) {
+    return entry.engine.round;
+  }
+  return null;
+}
+
 function abort_battle_with_reason(ctx, battle, offender, opponent, reason_code, reason_text) {
+  const rounds = battle ? get_engine_rounds(ctx, battle.id) : null;
   if (battle && ctx.battle_engines) {
     ctx.battle_engines.delete(battle.id);
   }
@@ -164,7 +173,7 @@ function abort_battle_with_reason(ctx, battle, offender, opponent, reason_code, 
     ctx.recorder.finish_battle(battle.id, {
       reason: reason_code,
       winner: null,
-      rounds: null,
+      rounds,
     });
   }
 
@@ -184,6 +193,7 @@ function disconnect_user(ctx, user) {
     user.motd_timer = null;
   }
   const active_battle = ctx.store.get_battle_for_user(user.clientID);
+  const active_rounds = active_battle ? get_engine_rounds(ctx, active_battle.id) : null;
   if (active_battle && ctx.battle_engines) {
     ctx.battle_engines.delete(active_battle.id);
   }
@@ -195,13 +205,14 @@ function disconnect_user(ctx, user) {
   if (removed.roomID) {
     broadcast_exit(ctx, removed.roomID, removed.user);
   }
+  if (active_battle && ctx.recorder) {
+    ctx.recorder.finish_battle(active_battle.id, {
+      reason: 'disconnect',
+      winner: removed.opponent ? removed.opponent.username : null,
+      rounds: active_rounds,
+    });
+  }
   if (removed.opponent) {
-    if (active_battle && ctx.recorder) {
-      ctx.recorder.finish_battle(active_battle.id, {
-        reason: 'disconnect',
-        winner: removed.opponent.username,
-      });
-    }
     if (ctx.stats) {
       ctx.stats.record_win(removed.opponent, removed.user);
     }
@@ -401,6 +412,7 @@ function handle_room_exit(ctx, xml, socket) {
 
   ctx.store.leave_room(user.clientID);
   const ended = ctx.store.end_battle_for_user(user.clientID);
+  const ended_rounds = ended ? get_engine_rounds(ctx, ended.battle.id) : null;
   if (ended && ctx.battle_engines) {
     ctx.battle_engines.delete(ended.battle.id);
   }
@@ -408,7 +420,11 @@ function handle_room_exit(ctx, xml, socket) {
     ctx.recorder.finish_battle(ended.battle.id, {
       reason: 'room_exit',
       winner: ended.opponent ? ended.opponent.username : null,
+      rounds: ended_rounds,
     });
+  }
+  if (ended && ended.opponent && ctx.stats) {
+    ctx.stats.record_win(ended.opponent, user);
   }
   ctx.store.clear_challenges_for_user(user.clientID);
 
@@ -437,6 +453,7 @@ function interpret_command(ctx, action) {
   if (action.command === 'afinou') {
     if (store.is_in_battle_with(user.clientID, action.target.clientID)) {
       const ended = store.end_battle_for_user(user.clientID);
+      const ended_rounds = ended ? get_engine_rounds(ctx, ended.battle.id) : null;
       if (ended && ctx.battle_engines) {
         ctx.battle_engines.delete(ended.battle.id);
       }
@@ -444,6 +461,7 @@ function interpret_command(ctx, action) {
         ctx.recorder.finish_battle(ended.battle.id, {
           reason: 'afinou',
           winner: action.target.username,
+          rounds: ended_rounds,
         });
       }
       if (ended && ctx.stats) {
@@ -663,14 +681,47 @@ function interpret_broadcast(ctx, action) {
 
   if (action.data === 'backtochat') {
     const ended = store.end_battle_for_user(user.clientID);
-    if (ended && ctx.battle_engines) {
-      ctx.battle_engines.delete(ended.battle.id);
-    }
-    if (ended && ctx.recorder) {
-      ctx.recorder.finish_battle(ended.battle.id, {
-        reason: 'backtochat',
-        winner: null,
-      });
+    if (ended) {
+      const engine_entry = ctx.battle_engines ? ctx.battle_engines.get(ended.battle.id) : null;
+      if (ctx.battle_engines) {
+        ctx.battle_engines.delete(ended.battle.id);
+      }
+      const engine = engine_entry && engine_entry.engine;
+      const engine_rounds = engine && Number.isInteger(engine.round) && engine.round > 0 ? engine.round : null;
+      const outcome = engine && engine.outcome ? engine.outcome : null;
+
+      let reason = 'backtochat';
+      let winner_user = null;
+      let loser_user = null;
+
+      if (outcome === 'draw') {
+        reason = 'battle_draw';
+      } else if (outcome === 'team1' || outcome === 'team2') {
+        const winner_id = outcome === 'team1' ? ended.battle.p1 : ended.battle.p2;
+        const loser_id = outcome === 'team1' ? ended.battle.p2 : ended.battle.p1;
+        winner_user = winner_id === user.clientID ? user : (ended.opponent || store.get_user_by_id(winner_id));
+        loser_user = loser_id === user.clientID ? user : (ended.opponent || store.get_user_by_id(loser_id));
+        reason = 'battle_won';
+      } else if (ended.opponent) {
+        // Jogador voltou para a sala com batalha ativa sem broadcast final: oponente vence.
+        winner_user = ended.opponent;
+        loser_user = user;
+      }
+
+      if (ctx.recorder) {
+        ctx.recorder.finish_battle(ended.battle.id, {
+          reason,
+          winner: winner_user ? winner_user.username : null,
+          rounds: engine_rounds,
+        });
+      }
+      if (ctx.stats) {
+        if (reason === 'battle_draw' && ended.opponent) {
+          ctx.stats.record_draw(user, ended.opponent);
+        } else if (winner_user && loser_user) {
+          ctx.stats.record_win(winner_user, loser_user);
+        }
+      }
     }
     logger.info(`[${user.roomID}] Broadcast: ${logger.format_user(user)} voltou para a sala.`);
     return responses.backtochat(user);

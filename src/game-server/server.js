@@ -173,6 +173,11 @@ function create_server(overrides = {}) {
     chat_rate_limit_window_ms: config.chat_rate_limit_window_ms,
     login_rate_limit_max: config.login_rate_limit_max,
     login_rate_limit_window_ms: config.login_rate_limit_window_ms,
+    auth_rate_limit_max: config.auth_rate_limit_max,
+    auth_rate_limit_window_ms: config.auth_rate_limit_window_ms,
+    register_rate_limit_max: config.register_rate_limit_max,
+    register_rate_limit_window_ms: config.register_rate_limit_window_ms,
+    register_global_rate_limit_max: config.register_global_rate_limit_max,
   });
 
   const policy_xml = load_policy_xml(overrides.policy_path);
@@ -195,6 +200,16 @@ function create_server(overrides = {}) {
     return (async () => {
       await storage.init();
       await accounts.init();
+      if (storage.replays && typeof storage.replays.get_last_battle_id === 'function') {
+        try {
+          const last_battle_id = await storage.replays.get_last_battle_id();
+          if (Number.isFinite(last_battle_id) && last_battle_id > 0) {
+            store.set_next_battle_id(last_battle_id + 1);
+          }
+        } catch (err) {
+          logger.warn(`Falha ao recuperar último battle_id do storage: ${err.message}`);
+        }
+      }
       return new Promise((resolve, reject) => {
         server.once('error', reject);
         server.listen(config.port, config.host, () => {

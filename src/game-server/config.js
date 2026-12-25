@@ -83,6 +83,11 @@ function load_config(env = process.env) {
     chat_rate_limit_window_ms: parse_positive_int(env.CHAT_RATE_LIMIT_WINDOW_MS, 4000),
     login_rate_limit_max: parse_positive_int(env.LOGIN_RATE_LIMIT_MAX, 10),
     login_rate_limit_window_ms: parse_positive_int(env.LOGIN_RATE_LIMIT_WINDOW_MS, 10000),
+    auth_rate_limit_max: parse_positive_int(env.AUTH_RATE_LIMIT_MAX, 5),
+    auth_rate_limit_window_ms: parse_positive_int(env.AUTH_RATE_LIMIT_WINDOW_MS, 60000),
+    register_rate_limit_max: parse_positive_int(env.REGISTER_RATE_LIMIT_MAX, 5),
+    register_rate_limit_window_ms: parse_positive_int(env.REGISTER_RATE_LIMIT_WINDOW_MS, 3600000),
+    register_global_rate_limit_max: parse_positive_int(env.REGISTER_GLOBAL_RATE_LIMIT_MAX, 30),
 
     // Heartbeat e expiração
     heartbeat_interval_ms: parse_positive_int(env.HEARTBEAT_INTERVAL_MS, 30000),

@@ -1,6 +1,15 @@
 'use strict';
 
 function check_rate_limit(buckets, key, max_events, window_ms, now = Date.now()) {
+  if (buckets.size > 2000 && !buckets.has(key)) {
+    const prune_cutoff = now - window_ms;
+    for (const [k, ts_list] of buckets.entries()) {
+      if (ts_list.length === 0 || ts_list[ts_list.length - 1] <= prune_cutoff) {
+        buckets.delete(k);
+      }
+    }
+  }
+
   let timestamps = buckets.get(key);
   if (!timestamps) {
     timestamps = [];
@@ -52,6 +61,8 @@ function release_connection(state, ip, socket) {
   if (socket) {
     state.chat_buckets.delete(socket);
     state.login_buckets.delete(socket);
+    state.auth_buckets.delete(socket);
+    state.register_buckets.delete(socket);
   }
 }
 
@@ -65,6 +76,11 @@ function create_moderation({
   chat_rate_limit_window_ms = 4000,
   login_rate_limit_max = 10,
   login_rate_limit_window_ms = 10000,
+  auth_rate_limit_max = 5,
+  auth_rate_limit_window_ms = 60000,
+  register_rate_limit_max = 5,
+  register_rate_limit_window_ms = 3600000,
+  register_global_rate_limit_max = 30,
 } = {}) {
   const state = {
     max_connections_per_ip,
@@ -75,16 +91,22 @@ function create_moderation({
     connections_by_ip: new Map(),
     chat_buckets: new Map(),
     login_buckets: new Map(),
+    auth_buckets: new Map(),
+    register_buckets: new Map(),
   };
 
   return {
     is_banned: (ip) => state.banned_ips.has(normalize_ip(ip)),
+    is_trusted_proxy: (ip) => state.trusted_proxy_ips.has(normalize_ip(ip)) || state.trusted_proxy_ips.has(ip),
     is_reserved_username: (username) =>
       typeof username === 'string' && state.reserved_usernames.has(username.toLowerCase()),
     register_connection: (ip) => register_connection(state, ip),
     release_connection: (ip, socket) => release_connection(state, ip, socket),
     allow_chat: (socket, now) => check_rate_limit(state.chat_buckets, socket, chat_rate_limit_max, chat_rate_limit_window_ms, now),
     allow_login: (socket, now) => check_rate_limit(state.login_buckets, socket, login_rate_limit_max, login_rate_limit_window_ms, now),
+    allow_auth: (key, now) => check_rate_limit(state.auth_buckets, key, auth_rate_limit_max, auth_rate_limit_window_ms, now),
+    allow_register: (key, now) => check_rate_limit(state.register_buckets, key, register_rate_limit_max, register_rate_limit_window_ms, now),
+    allow_global_register: (now) => check_rate_limit(state.register_buckets, '__global__', register_global_rate_limit_max, register_rate_limit_window_ms, now),
   };
 }
 

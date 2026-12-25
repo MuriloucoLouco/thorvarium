@@ -288,4 +288,63 @@ describe('chat commands, MOTD banner & session stats', () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('aplica rate limit em /identify, /ghost e /register e escapa HTML em MOTD_TEXT', async () => {
+    const srv = create_server({
+      host: '127.0.0.1',
+      port: 0,
+      silent: true,
+      accounts_file: '',
+      motd_enabled: true,
+      motd_delay_ms: 0,
+      motd_text: 'Aviso <script>alert(1)</script>',
+      chat_rate_limit_max: 50,
+      auth_rate_limit_max: 2,
+      auth_rate_limit_window_ms: 60000,
+      register_rate_limit_max: 1,
+      register_global_rate_limit_max: 1,
+      register_rate_limit_window_ms: 60000,
+    });
+    const addr = await srv.start();
+    const a = create_client(addr.port);
+    const b = create_client(addr.port);
+
+    try {
+      await a.connect();
+      a.send(`<System.Login msgID="1"><Username>${encode_text('Alvo')}</Username></System.Login>`);
+      const id_a = extract_ticket(await a.next_message());
+      a.send(`<Room.Enter msgID="2" roomID="Thorvarium2" clientID="${id_a}"/>`);
+      await a.next_message();
+      const motd = extract_chat(await a.next_message());
+      assert.match(motd, /Aviso &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+
+      // 1º /register funciona
+      a.send_chat(id_a, 'Alvo', '/register segredo1');
+      assert.match(extract_chat(await a.next_message()), /registrado com sucesso/);
+
+      // 2º /register (outro cliente) bloqueado pelo limite de registro
+      await b.connect();
+      b.send(`<System.Login msgID="1"><Username>${encode_text('Outro')}</Username></System.Login>`);
+      const id_b = extract_ticket(await b.next_message());
+      b.send(`<Room.Enter msgID="2" roomID="Thorvarium2" clientID="${id_b}"/>`);
+      await b.next_message();
+      await b.next_message(); // MOTD
+      await a.next_message(); // ParticipantEntered Outro
+
+      b.send_chat(id_b, 'Outro', '/register segredo2');
+      assert.match(extract_chat(await b.next_message()), /Muitos registros recentes/);
+
+      // /ghost contra Alvo com senha errada: 2 tentativas permitidas, 3ª bloqueada
+      b.send_chat(id_b, 'Outro', '/ghost Alvo errada1');
+      assert.match(extract_chat(await b.next_message()), /senha incorreta/);
+      b.send_chat(id_b, 'Outro', '/ghost Alvo errada2');
+      assert.match(extract_chat(await b.next_message()), /senha incorreta/);
+      b.send_chat(id_b, 'Outro', '/ghost Alvo segredo1');
+      assert.match(extract_chat(await b.next_message()), /Muitas tentativas de autenticacao/);
+    } finally {
+      a.close();
+      b.close();
+      await srv.stop();
+    }
+  });
 });

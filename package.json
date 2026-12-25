@@ -35,7 +35,7 @@
   },
   "optionalDependencies": {
     "better-sqlite3": "^11.0.0",
-    "mongodb": "^6.10.0",
+    "mongodb": "^7.10.1",
     "pg": "^8.13.0"
   }
 }

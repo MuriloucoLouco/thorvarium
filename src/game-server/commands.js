@@ -2,8 +2,51 @@
 
 const crypto = require('node:crypto');
 const { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } = require('./services/accounts.js');
+const { secure_text } = require('../shared/tools.js');
 
 const SENSITIVE_COMMANDS = new Set(['register', 'identify', 'login', 'ghost']);
+
+function allow_auth_attempt(ctx, user, target_username) {
+  if (!ctx.moderation || typeof ctx.moderation.allow_auth !== 'function') {
+    return true;
+  }
+  const sock = user && user.socket;
+  if (sock && !ctx.moderation.allow_auth(sock)) {
+    return false;
+  }
+  const ip = sock && sock.remoteAddress;
+  const is_proxy = ip && typeof ctx.moderation.is_trusted_proxy === 'function'
+    ? ctx.moderation.is_trusted_proxy(ip)
+    : false;
+  if (ip && !is_proxy && !ctx.moderation.allow_auth(`ip:${ip}`)) {
+    return false;
+  }
+  if (target_username && !ctx.moderation.allow_auth(`acct:${String(target_username).toLowerCase()}`)) {
+    return false;
+  }
+  return true;
+}
+
+function allow_register_attempt(ctx, user) {
+  if (!ctx.moderation || typeof ctx.moderation.allow_register !== 'function') {
+    return true;
+  }
+  const sock = user && user.socket;
+  if (sock && !ctx.moderation.allow_register(sock)) {
+    return false;
+  }
+  const ip = sock && sock.remoteAddress;
+  const is_proxy = ip && typeof ctx.moderation.is_trusted_proxy === 'function'
+    ? ctx.moderation.is_trusted_proxy(ip)
+    : false;
+  if (ip && !is_proxy && !ctx.moderation.allow_register(`ip:${ip}`)) {
+    return false;
+  }
+  if (typeof ctx.moderation.allow_global_register === 'function' && !ctx.moderation.allow_global_register()) {
+    return false;
+  }
+  return true;
+}
 
 function mask_sensitive_command(safe_text) {
   if (typeof safe_text !== 'string' || !safe_text.startsWith('/')) {
@@ -60,7 +103,7 @@ function build_motd(ctx, room_id) {
   ];
 
   if (ctx.config.motd_text) {
-    lines.push(`<font color="#33FF00">${ctx.config.motd_text}</font><BR>`);
+    lines.push(`<font color="#33FF00">${secure_text(ctx.config.motd_text)}</font><BR>`);
   }
 
   lines.push(
@@ -130,6 +173,11 @@ function handle_chat_command(ctx, user, room_users, safe_text) {
         messages: [{ targets: [user], text: '<font color="#FF6666">Este nick ja esta registrado. Use /identify &lt;senha&gt;.</font><BR>' }],
       };
     }
+    if (!allow_register_attempt(ctx, user)) {
+      return {
+        messages: [{ targets: [user], text: '<font color="#FF6666">Muitos registros recentes. Aguarde antes de registrar outro nick.</font><BR>' }],
+      };
+    }
 
     const session_stats = ctx.stats ? ctx.stats.consume_session_stats(user.username) : null;
     const res = ctx.accounts.register(user.username, arg_str, session_stats);
@@ -173,6 +221,11 @@ function handle_chat_command(ctx, user, room_users, safe_text) {
         messages: [{ targets: [user], text: '<font color="#FF6666">Uso: /identify &lt;senha&gt;</font><BR>' }],
       };
     }
+    if (!allow_auth_attempt(ctx, user, user.username)) {
+      return {
+        messages: [{ targets: [user], text: '<font color="#FF6666">Muitas tentativas de autenticacao. Aguarde um minuto.</font><BR>' }],
+      };
+    }
     if (!ctx.accounts.verify(user.username, arg_str)) {
       return {
         messages: [{ targets: [user], text: '<font color="#FF6666">Senha incorreta.</font><BR>' }],
@@ -206,6 +259,11 @@ function handle_chat_command(ctx, user, room_users, safe_text) {
     if (!target_name || !password) {
       return {
         messages: [{ targets: [user], text: '<font color="#FF6666">Uso: /ghost &lt;nick&gt; &lt;senha&gt;</font><BR>' }],
+      };
+    }
+    if (!allow_auth_attempt(ctx, user, target_name)) {
+      return {
+        messages: [{ targets: [user], text: '<font color="#FF6666">Muitas tentativas de autenticacao. Aguarde um minuto.</font><BR>' }],
       };
     }
     if (!ctx.accounts.is_registered(target_name) || !ctx.accounts.verify(target_name, password)) {
